@@ -16,7 +16,7 @@ us_tickers_schema = pa.DataFrameSchema(
         "type": pa.Column(str, coerce=True),
         "isin": pa.Column(str, nullable=True, coerce=True),
         "delisted": pa.Column(bool, coerce=True),
-        "archived": pa.Column(bool, coerce=True),
+        "archived": pa.Column(bool, coerce=True, required=False),
     },
     strict=True,
     coerce=True,
