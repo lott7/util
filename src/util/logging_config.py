@@ -2,10 +2,16 @@ from __future__ import annotations
 
 import logging
 import logging.config
+import os
 from pathlib import Path
 from typing import Any, cast
 
-EXTERNAL_LOG_ROOT = Path(r"C:\logs")
+# Overridable via the UTIL_LOG_ROOT environment variable.
+EXTERNAL_LOG_ROOT = Path(os.environ.get("UTIL_LOG_ROOT", r"C:\logs"))
+
+# Shared library logger. Obtaining it has no side effects; handlers are only
+# attached when an application calls configure_logging("util", ...).
+logger = logging.getLogger("util")
 DEFAULT_LOG_DIR = EXTERNAL_LOG_ROOT
 DEFAULT_LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 DEFAULT_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -89,6 +95,8 @@ def get_logger(level: str = "INFO") -> logging.Logger:
     r"""Configure and return the util logger.
 
     Logs to <external_log_root>\util\util.log (rotating) plus the console.
+    Applications call this once at startup; the library itself only logs through
+    `util.logging_config.logger` and never configures logging on import.
     """
     return cast(
         logging.Logger,

@@ -1,211 +1,181 @@
 from __future__ import annotations
 
-import datetime as dt
 import json
-from unittest.mock import MagicMock, patch
+import logging
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest
-from sqlalchemy import Column, Float, MetaData, String, Table
+from sqlalchemy import Column, Date, Numeric, String
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.schema import CreateTable, DropTable
 from sqlalchemy.sql.dml import Insert
+from sqlalchemy.sql.elements import TextClause
 
-from util.db.table import TableType1
+from util.db import table_type1
+from util.db.table_type1 import TableType1
 from util.db.validation import ValidationError
 
 
-def _make_engine_and_conn() -> tuple[MagicMock, MagicMock]:
-    engine = MagicMock()
-    conn = engine.begin.return_value.__enter__.return_value
+class QuotesTable(TableType1):
+    table_name = "quotes"
+
+    @classmethod
+    def define_columns(cls) -> list[Column[Any]]:
+        return [
+            Column("symbol", String(10), primary_key=True),
+            Column("day", Date, primary_key=True),
+            Column("price", Numeric(12, 4), nullable=False),
+            Column("note", String(20), nullable=True),
+        ]
+
+
+def _engine_and_conn() -> tuple[MagicMock, MagicMock]:
+    engine, conn = MagicMock(), MagicMock()
+    engine.begin.return_value.__enter__.return_value = conn
     return engine, conn
 
 
-def _make_table() -> Table:
-    return Table(
-        "t",
-        MetaData(),
-        Column("symbol", String(10), primary_key=True),
-        Column("price", Float, nullable=False),
+def _df(n: int = 3, **extra: Any) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "symbol": [f"S{i}" for i in range(n)],
+            "day": ["2026-01-02"] * n,
+            "price": [1.5] * n,
+            **extra,
+        }
     )
 
 
-def _make_dated_table() -> Table:
-    return Table(
-        "prices",
-        MetaData(),
-        Column("symbol", String(10), primary_key=True),
-        Column("date", String(10), primary_key=True),
-        Column("price", Float, nullable=False),
-    )
-
-
-def _insert_calls(conn: MagicMock) -> list:
+def _kinds(conn: MagicMock) -> list[str]:
+    names = {CreateTable: "create", Insert: "insert", TextClause: "merge", DropTable: "drop"}
     return [
-        call
+        next(label for cls, label in names.items() if isinstance(call.args[0], cls))
         for call in conn.execute.call_args_list
-        if call.args and isinstance(call.args[0], Insert)
     ]
 
 
-def _rows_in_insert_call(call: object) -> int:
-    insert_stmt = call.args[0]
-    return len(insert_stmt._multi_values[0])
+def _merge_sql(conn: MagicMock) -> str:
+    return next(c.args[0].text for c in conn.execute.call_args_list if isinstance(c.args[0], TextClause))
 
 
-def _compiled_sql(stmt: object) -> str:
-    return str(stmt.compile(compile_kwargs={"literal_binds": True}))
+def test_upsert_stages_merges_and_drops_in_order() -> None:
+    engine, conn = _engine_and_conn()
+    QuotesTable(engine).upsert(_df())
+    assert _kinds(conn) == ["create", "insert", "merge", "drop"]
 
 
-def test_duplicate_pk_raises_before_touching_the_engine() -> None:
-    engine, _conn = _make_engine_and_conn()
-    engine_instance = TableType1(engine, table=_make_table(), primary_keys=("symbol",))
-    df = pd.DataFrame([{"symbol": "AAA", "price": 1.0}, {"symbol": "AAA", "price": 2.0}])
-
-    with pytest.raises(ValidationError):
-        engine_instance.upsert(df)
-    engine.begin.assert_not_called()
+def test_staging_insert_is_one_executemany_of_plain_rows() -> None:
+    engine, conn = _engine_and_conn()
+    QuotesTable(engine).upsert(_df(n=3))
+    rows = conn.execute.call_args_list[1].args[1]
+    assert [r["symbol"] for r in rows] == ["S0", "S1", "S2"]
+    assert set(rows[0]) == {"symbol", "day", "price"}
 
 
-def test_upsert_batches_inserts_by_chunksize() -> None:
-    engine, conn = _make_engine_and_conn()
-    engine_instance = TableType1(engine, table=_make_table(), primary_keys=("symbol",), chunksize=2)
-    df = pd.DataFrame([{"symbol": f"S{i}", "price": 1.0} for i in range(5)])
-
-    engine_instance.upsert(df)
-
-    insert_calls = _insert_calls(conn)
-    assert len(insert_calls) == 3  # ceil(5 / 2)
-    assert sum(_rows_in_insert_call(call) for call in insert_calls) == 5
+def test_upsert_batches_staging_inserts_by_chunksize() -> None:
+    engine, conn = _engine_and_conn()
+    QuotesTable(engine, chunksize=2).upsert(_df(n=5))
+    sizes = [len(c.args[1]) for c in conn.execute.call_args_list if isinstance(c.args[0], Insert)]
+    assert sizes == [2, 2, 1]
 
 
-def test_upsert_logs_row_count_and_target_table(caplog: pytest.LogCaptureFixture) -> None:
-    engine, _conn = _make_engine_and_conn()
-    engine_instance = TableType1(engine, table=_make_table(), primary_keys=("symbol",))
-    df = pd.DataFrame([{"symbol": "AAA", "price": 1.0}, {"symbol": "BBB", "price": 2.0}])
-
-    with caplog.at_level("INFO", logger="util"):
-        engine_instance.upsert(df)
-
-    assert any(
-        record.levelname == "INFO"
-        and record.name == "util"
-        and "Upserted 2 row(s) into [t]" in record.message
-        for record in caplog.records
-    )
+def test_merge_receives_the_audit_values() -> None:
+    engine, conn = _engine_and_conn()
+    QuotesTable(engine).upsert(_df())
+    merge_call = next(c for c in conn.execute.call_args_list if isinstance(c.args[0], TextClause))
+    assert set(merge_call.args[1]) == {
+        "audit_created_at",
+        "audit_created_by",
+        "audit_updated_at",
+        "audit_updated_by",
+    }
 
 
-def test_chunksize_is_clamped_to_the_sql_server_parameter_limit() -> None:
-    engine, conn = _make_engine_and_conn()
-    # 2 business columns -> max rows per batch is (2100 // 2) - 1 = 1049.
-    engine_instance = TableType1(
-        engine, table=_make_table(), primary_keys=("symbol",), chunksize=5000
-    )
-    df = pd.DataFrame([{"symbol": f"S{i}", "price": 1.0} for i in range(1200)])
+def test_merge_sql_is_quoted_and_keyed_on_the_primary_key() -> None:
+    engine, conn = _engine_and_conn()
+    QuotesTable(engine, schema="market").upsert(_df(note="x"))
+    sql = _merge_sql(conn)
+    assert sql.startswith("MERGE [market].[quotes] WITH (HOLDLOCK) AS target")
+    assert "USING [#upsert_quotes] AS source" in sql
+    assert "ON target.[symbol] = source.[symbol] AND target.[day] = source.[day]" in sql
+    assert "target.[price] = source.[price]" in sql
+    assert "target.[symbol] = source.[symbol], " not in sql.split("SET")[1]
+    assert "target.[audit_updated_at] = :audit_updated_at" in sql
+    assert "[audit_created_at], [audit_created_by]) VALUES" in sql
 
-    engine_instance.upsert(df)
 
-    insert_calls = _insert_calls(conn)
-    assert len(insert_calls) == 2
-    assert sum(_rows_in_insert_call(call) for call in insert_calls) == 1200
+def test_columns_absent_from_the_dataframe_are_not_written() -> None:
+    engine, conn = _engine_and_conn()
+    QuotesTable(engine).upsert(_df())
+    sql = _merge_sql(conn)
+    assert "[note]" not in sql
+    assert "note" not in conn.execute.call_args_list[1].args[1][0]
 
 
 def test_upsert_is_a_no_op_for_an_empty_dataframe() -> None:
-    engine, _conn = _make_engine_and_conn()
-    engine_instance = TableType1(engine, table=_make_table(), primary_keys=("symbol",))
+    engine, conn = _engine_and_conn()
+    QuotesTable(engine).upsert(pd.DataFrame())
+    engine.begin.assert_not_called()
+    conn.execute.assert_not_called()
 
-    engine_instance.upsert(pd.DataFrame())
 
+def test_duplicate_primary_keys_raise_before_touching_the_engine() -> None:
+    engine, conn = _engine_and_conn()
+    df = pd.concat([_df(n=1), _df(n=1)], ignore_index=True)
+    with pytest.raises(ValidationError, match="Duplicate primary key"):
+        QuotesTable(engine).upsert(df)
     engine.begin.assert_not_called()
 
 
-def test_upsert_reuses_a_supplied_connection() -> None:
-    engine, _conn = _make_engine_and_conn()
-    supplied_connection = MagicMock()
-    engine_instance = TableType1(engine, table=_make_table(), primary_keys=("symbol",))
-
-    engine_instance.upsert(
-        pd.DataFrame([{"symbol": "AAA", "price": 1.0}]), connection=supplied_connection
-    )
-
+def test_caller_supplied_audit_columns_raise_before_touching_the_engine() -> None:
+    engine, _ = _engine_and_conn()
+    with pytest.raises(ValidationError, match="managed by the backend"):
+        QuotesTable(engine).upsert(_df(audit_created_by="me"))
     engine.begin.assert_not_called()
-    assert supplied_connection.execute.call_count == 4
 
 
-def test_upsert_sqlalchemy_failures_write_a_full_debug_dump(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
+def test_a_supplied_connection_is_reused() -> None:
+    engine, _ = _engine_and_conn()
+    own = MagicMock()
+    QuotesTable(engine).upsert(_df(), connection=own)
+    engine.begin.assert_not_called()
+    assert _kinds(own) == ["create", "insert", "merge", "drop"]
+
+
+def test_upsert_logs_row_count_and_target(caplog: pytest.LogCaptureFixture) -> None:
+    engine, _ = _engine_and_conn()
+    with caplog.at_level(logging.INFO, logger="util"):
+        QuotesTable(engine, schema="market").upsert(_df(n=2))
+    assert "Upserted 2 row(s) into [market].[quotes]" in caplog.text
+
+
+def test_sqlalchemy_failure_writes_a_dump_and_raises_runtime_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    engine, _conn = _make_engine_and_conn()
-    engine_instance = TableType1(engine, table=_make_table(), primary_keys=("symbol",))
-    monkeypatch.setattr("util.db.table.EXTERNAL_LOG_ROOT", tmp_path)
-    monkeypatch.setattr(
-        engine_instance,
-        "_run_upsert_statements",
-        MagicMock(side_effect=SQLAlchemyError("boom")),
-    )
-
-    with pytest.raises(RuntimeError, match="Upsert failure dump:") as exc_info:
-        engine_instance.upsert(pd.DataFrame([{"symbol": "AAA", "price": 1.25}]))
-
-    dump_files = sorted((tmp_path / "util" / "upsert_failures").glob("*.json"))
-    assert len(dump_files) == 1
-    dump_payload = json.loads(dump_files[0].read_text(encoding="utf-8"))
-    assert dump_payload["table"] == "t"
-    assert dump_payload["row_count"] == 1
-    assert dump_payload["normalized_rows"] == [{"symbol": "AAA", "price": 1.25}]
+    monkeypatch.setattr(table_type1, "EXTERNAL_LOG_ROOT", tmp_path)
+    engine, conn = _engine_and_conn()
+    conn.execute.side_effect = [None, SQLAlchemyError("boom")]
+    with pytest.raises(RuntimeError, match="Upsert failed for table 'quotes'") as info:
+        QuotesTable(engine).upsert(_df(n=2))
+    assert isinstance(info.value.__cause__, SQLAlchemyError)
+    (dump,) = (tmp_path / "util" / "upsert_failures").glob("quotes_*.json")
+    payload = json.loads(dump.read_text(encoding="utf-8"))
+    assert payload["row_count"] == 2
+    assert payload["error"] == "boom"
+    assert str(dump) in str(info.value)
 
 
-@patch("util.db.table.pd.read_sql")
-def test_read_applies_limit(mock_read_sql: MagicMock) -> None:
-    engine, _conn = _make_engine_and_conn()
-    engine_instance = TableType1(engine, table=_make_table(), primary_keys=("symbol",))
-
-    engine_instance.read(limit=5)
-
-    stmt = mock_read_sql.call_args.args[0]
-    sql = _compiled_sql(stmt)
-    assert "LIMIT 5" in sql
-
-
-@patch("util.db.table.pd.read_sql")
-def test_read_date_range_applies_inclusive_bounds_and_filters(mock_read_sql: MagicMock) -> None:
-    engine, _conn = _make_engine_and_conn()
-    engine_instance = TableType1(
-        engine,
-        table=_make_dated_table(),
-        primary_keys=("symbol", "date"),
-    )
-
-    engine_instance.read_date_range(
-        "date",
-        start_date=dt.date(2026, 1, 1),
-        end_date=dt.date(2026, 1, 31),
-        filters={"symbol": ["AAA", "BBB"]},
-        limit=10,
-    )
-
-    stmt = mock_read_sql.call_args.args[0]
-    sql = _compiled_sql(stmt)
-    assert "date >= '2026-01-01'" in sql
-    assert "date <= '2026-01-31'" in sql
-    assert "symbol IN ('AAA', 'BBB')" in sql
-    assert "LIMIT 10" in sql
-
-
-def test_read_date_range_rejects_unknown_columns() -> None:
-    engine, _conn = _make_engine_and_conn()
-    engine_instance = TableType1(engine, table=_make_table(), primary_keys=("symbol",))
-
-    with pytest.raises(ValueError, match="Unknown column 'date'"):
-        engine_instance.read_date_range("date", start_date=dt.date(2026, 1, 1))
-
-
-@patch("util.db.table.pd.read_sql")
-def test_read_supports_equality_filters(mock_read_sql: MagicMock) -> None:
-    engine, _conn = _make_engine_and_conn()
-    engine_instance = TableType1(engine, table=_make_table(), primary_keys=("symbol",))
-
-    engine_instance._read(filters={"symbol": "AAA"})
-
-    stmt = mock_read_sql.call_args.args[0]
-    sql = _compiled_sql(stmt)
-    assert "symbol = 'AAA'" in sql
+def test_an_unwritable_dump_location_does_not_mask_the_original_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("not a directory")
+    monkeypatch.setattr(table_type1, "EXTERNAL_LOG_ROOT", blocker)
+    engine, conn = _engine_and_conn()
+    conn.execute.side_effect = SQLAlchemyError("boom")
+    with pytest.raises(RuntimeError, match="boom") as info:
+        QuotesTable(engine).upsert(_df())
+    assert "Failure dump" not in str(info.value)

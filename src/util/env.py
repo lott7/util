@@ -1,20 +1,14 @@
-"""Loads the central `.env` file (util repo root) into the process environment.
+"""Compatibility shim: importing this module loads the central `.env` file.
 
-Central place for local, machine-specific paths (e.g. everything under
-`.env`) so they're never hardcoded/committed in any repo's source —
-`util`, `eodhd_client`, and `alpha_engine` all import this module (directly
-or transitively) to pick up the same values.
-
-`util/.env` itself is gitignored
+New code should call `util.config.load_env()` explicitly instead. This module
+only exists so downstream repos that import `util.env.ENV_PATH` for its
+side effect keep working until they are updated.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+from util.config import ENV_PATH, load_env
 
-from dotenv import load_dotenv
+load_env()
 
-# util/src/util/env.py -> parents[2] is the util repo root.
-ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
-
-load_dotenv(ENV_PATH)
+__all__ = ["ENV_PATH"]

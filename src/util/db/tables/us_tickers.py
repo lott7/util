@@ -1,24 +1,24 @@
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import Boolean, Column, String, text
 
-from ..base import BaseTable
-from ..schemas.us_tickers import us_tickers_schema
+from ..table_type1 import TableType1
 
 
-class UsTickersTable(BaseTable):
+class UsTickersTable(TableType1):
     """Curated NYSE/NASDAQ ticker universe.
 
-    Populated by eodhd_client's periodic ticker-list sync. The `delisted`
-    column records whether EODHD marks the ticker inactive; active rows
-    keep it NULL so the ingest pipeline can treat NULL as "still active".
+    Populated by eodhd_client's periodic ticker-list sync. `delisted` records
+    whether EODHD marks the ticker inactive. `archived` defaults to 0 on
+    insert and may be omitted from the DataFrame.
     """
 
     table_name = "us_tickers"
-    pk_columns = ("symbol", "exchange")
-    validation_schema = us_tickers_schema
 
-    def _business_columns(self) -> list[Column]:
+    @classmethod
+    def define_columns(cls) -> list[Column[Any]]:
         return [
             Column("symbol", String(32), nullable=False, primary_key=True),
             Column("exchange", String(32), nullable=False, primary_key=True),

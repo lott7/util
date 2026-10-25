@@ -1,70 +1,113 @@
 # util
 
-A small utility repository for database helpers.
+SQL Server table utilities: pandas DataFrames in, validated and audit-stamped rows out.
+
+## How a write flows
+
+```
+DataFrame
+  -> reject audit_* columns        (backend-managed, never caller data)
+  -> validate + coerce (pandera)   (schema derived from the table's columns, strict)
+  -> normalize values              (BaseTable._prepare_df)
+  -> reject duplicate primary keys
+  -> staging #table + one MERGE    (TableType1.upsert)
+```
 
 ## Package layout
 
-- `src/util/`: top-level package source
-- `src/util/db/`: database utilities
-- `src/util/db/schema.py`: shared `audit_*` column helpers (`audit_created_at`, `audit_created_by`, `audit_updated_at`, `audit_updated_by`)
-- `src/util/db/validation.py`: DataFrame validation against a table's columns, powered by [pandera](https://pandera.readthedocs.io/) (`DataFrameSchema`, `strict=True`) — rejects unknown columns, caller-supplied `audit_*` columns, and missing required columns. Uses an explicit `DataFrameSchema` if the table provides one (see `src/util/db/schemas/`), otherwise auto-derives one from the SQLAlchemy columns
-- `src/util/db/table.py`: `TableType1`, the standard upsert engine — accepts a `pandas.DataFrame` only (bulk upserts), adds audit columns, returns query results as a `DataFrame`, and performs the upsert via a temporary staging table + a single `MERGE` statement (created and dropped per call). Write batching is chunked to stay under SQL Server's parameter ceiling
-- `src/util/db/base.py`: `BaseTable`, a reusable base class for defining a table's name/schema/primary keys/business columns/validation schema; delegates `upsert`/`read` to a pluggable engine (default `TableType1`) and exposes a `prepare_df()` hook for pre-write normalization
-- `src/util/db/tables/`: concrete `BaseTable` subclasses (one module per table), e.g. `src/util/db/tables/us_equities.py` defines `UsEquitiesTable` and `src/util/db/tables/us_equities_ingest_status.py` defines `UsEquitiesIngestStatusTable`
-- `src/util/db/schemas/`: explicit pandera `DataFrameSchema` definitions, one per table, e.g. `src/util/db/schemas/us_equities.py` defines `us_equities_schema` — set as a table's `validation_schema` to override the auto-derived schema
-- `src/util/db/connection.py`: builds a SQLAlchemy engine (with `fast_executemany=True` for bulk inserts) from connection config stored outside the repo, at `DB_CONNECTION_CONFIG_PATH`
+```
+src/util/
+  config.py            .env loading and typed DB connection config (DbConfig)
+  env.py               compatibility shim: importing it loads .env
+  logging_config.py    configure_logging() for applications; the library never configures logging
+  db/
+    connection.py      build_url / create_db_engine / get_sql_engine
+    validation.py      derive_schema + validate_frame (pandera)
+    base.py            BaseTable: columns, audit columns, validation, reads
+    table_type1.py     TableType1(BaseTable): staging table + MERGE upsert
+    table_type2.py     TableType2(BaseTable): placeholder, upsert() not implemented yet
+    tables/            concrete tables, one module each (columns live with the table)
+```
 
-Audit columns: `audit_created_at`/`audit_created_by` are set once at insert time; `audit_updated_at`/`audit_updated_by` stay `NULL` until a row's first real update.
+- **`BaseTable`** owns everything shared: building the SQLAlchemy `Table` from `define_columns()`, deriving primary keys from `primary_key=True` columns, the four `audit_*` columns (`DATETIME2`), `_stamp_and_validate`, `_prepare_df`, `_audit_values`, `_create_table`, `read` and `read_date_range`. Subclasses only implement `upsert()`.
+- **`TableType1`** upserts through a session-scoped `#upsert_<table>` staging table (one executemany insert, `chunksize` rows at a time) and a single `MERGE ... WITH (HOLDLOCK)`. Only the DataFrame's columns are written: omitted columns keep their stored value on update and take their server default on insert.
+- **Audit columns** are managed entirely by the backend. `audit_created_*` are set on insert, `audit_updated_*` stay `NULL` until a row's first update. Timestamps are UTC (`DATETIME2` stores no offset). Passing any `audit_*` column in a DataFrame raises `ValidationError`.
+- **Validation** is derived from the table's columns (a column is required unless nullable or defaulted; unknown columns are rejected). A table can set `validation_schema` to a pandera `DataFrameSchema` to override it.
 
-`BaseTable.prepare_df()` applies default normalization before validation and upsert: string primary keys are stripped and uppercased, numeric columns are rounded to the configured precision, and date/time columns are coerced through pandas.
+## Defining a table
 
-`TableType1.read()` returns a `pandas.DataFrame`. `TableType1.upsert()` accepts a `DataFrame` and batches the staging-table insert using `chunksize` when provided, otherwise it derives a safe default from the number of business columns. Pass `connection=` when multiple upserts need to share one caller-managed transaction.
+```python
+from sqlalchemy import Column, Date, Numeric, String
+
+from util.db import TableType1
+
+
+class PricesTable(TableType1):
+    table_name = "prices"
+
+    @classmethod
+    def define_columns(cls) -> list[Column]:
+        return [
+            Column("symbol", String(32), primary_key=True),
+            Column("date", Date, primary_key=True),
+            Column("close", Numeric(12, 4), nullable=False),
+        ]
+```
+
+`define_columns()` returns fresh `Column` objects on every call. String primary keys are stripped and uppercased, and Float/Numeric values are rounded to the column's scale before writing.
 
 ## Example
 
 ```python
 import pandas as pd
 
-from util.db import UsEquitiesTable
-from util.db.connection import get_engine
+from util.db import UsEquitiesTable, get_sql_engine
 
-engine = get_engine()
-table = UsEquitiesTable(engine, schema=None, create_if_missing=True)
-
-df = pd.DataFrame(
-    [
-        {
-            "symbol": "AAPL",
-            "date": "2026-07-15",
-            "open": 193.50,
-            "high": 196.00,
-            "low": 193.10,
-            "close": 195.12,
-            "adjusted_close": 195.12,
-            "volume": 52_314_000,
-        },
-    ]
-)
-table.upsert(df)
+table = UsEquitiesTable(get_sql_engine(), create_if_missing=True)
+table.upsert(pd.DataFrame([{"symbol": "AAPL", "exchange": "US", "date": "2026-07-15", ...}]))
+table.read(limit=5)
 ```
 
-`UsEquitiesIngestStatusTable` follows the same pattern for keeping track of the pulled `start_date` and `end_date` range per `(symbol, exchange)`, plus a `delisted` flag that becomes `True` once a symbol has been confirmed inactive and pulled one final time.
+Pass `connection=` to `upsert()` to join a caller-managed transaction. See `example.py` for a complete script.
 
 ## Connection config
 
-Server/database/driver settings (and credentials, if not using a trusted connection) are kept out of the repo in `DB_CONNECTION_CONFIG_PATH`:
+Server/database settings (and credentials, if not using a trusted connection) are kept out of the repo in the JSON file at `DB_CONNECTION_CONFIG_PATH` (set in the gitignored `util/.env`):
 
 ```json
 {
-  "driver": "<ODBC driver name, e.g. ODBC Driver 18 for SQL Server>",
   "server": "<server[\\instance]>",
   "database": "<database name>",
-  "trusted_connection": true
+  "trusted_connection": true,
+  "backend": "pyodbc",
+  "driver": "ODBC Driver 18 for SQL Server",
+  "trust_server_certificate": true
 }
 ```
 
-The path to that file (and other local `DB_CONNECTION_CONFIG_PATH` paths used across this workspace, e.g. `eodhd_client`'s API
-token config) is itself centralized in `util/.env` (gitignored — copy `util/.env.example` to get started), loaded
-automatically via `util.env`. Override the default path by setting `DB_CONNECTION_CONFIG_PATH` there.
+Only `server` and `database` are required. For SQL authentication set `"trusted_connection": false` plus `username` and `password`. `driver` applies to the pyodbc backend only.
 
-> Use the `src` layout when installing with `pip install -e .` or building the package.
+### Choosing the driver
+
+`backend` is `"pyodbc"` (default) or `"mssql-python"` (`pip install -e ".[mssql-python]"`; needs SQLAlchemy 2.1+). In a local benchmark (SQL Server 2022 Express, 20k-row upserts) pyodbc with `fast_executemany=True` took about 0.7-0.9 s and mssql-python about 3.4 s, so pyodbc stays the default. Re-run the comparison before switching.
+
+## Development
+
+```
+pip install -e ".[dev]"
+pytest                                       # unit tests, no database needed
+UTIL_RUN_INTEGRATION=1 pytest -m integration # real database, scratch table dropped afterwards
+```
+
+Set `UTIL_LOG_ROOT` to change where logs and upsert failure dumps are written (default `C:\logs`).
+
+### Existing databases
+
+New tables get `DATETIME2` audit timestamps. Tables created by the previous version have `datetimeoffset` audit columns; they keep working (new UTC values are stored with a +00:00 offset), but `create_if_missing` never alters existing tables. To convert one to `DATETIME2`, normalize to UTC first, because a plain `ALTER COLUMN` would keep the old local clock time and drop the offset:
+
+```sql
+UPDATE <table> SET audit_created_at = SWITCHOFFSET(audit_created_at, 0),
+                   audit_updated_at = SWITCHOFFSET(audit_updated_at, 0);
+ALTER TABLE <table> ALTER COLUMN audit_created_at DATETIME2 NOT NULL;
+ALTER TABLE <table> ALTER COLUMN audit_updated_at DATETIME2 NULL;
+```

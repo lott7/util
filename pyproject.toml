@@ -1,26 +1,30 @@
 [project]
 name = "util"
-version = "0.1.0"
-description = "Database utility library for us_equities upserts."
+version = "0.2.0"
+description = "SQL Server table utilities: validated, audited DataFrame upserts."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 
 dependencies = [
-    "SQLAlchemy>=2.0",
-    "pyodbc>=4.0",
+    "SQLAlchemy>=2.1",
+    "pyodbc>=5.0",
     "pandas>=2.0",
     "pandera>=0.20",
     "python-dotenv>=1.0",
 ]
 
+[project.optional-dependencies]
+# Microsoft's driver; select it with "backend": "mssql-python" in the connection config.
+mssql-python = ["mssql-python>=1.0"]
+dev = ["pytest", "ruff", "mypy", "pandas-stubs"]
+
 [build-system]
 requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-package-dir = { "" = "src" }
-packages = ["util"]
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.ruff]
 line-length = 100
@@ -49,5 +53,5 @@ explicit_package_bases = true
 mypy_path = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["pandas", "pandera.*", "pytest", "sqlalchemy.*"]
+module = ["pandera.*", "pytest"]
 ignore_missing_imports = true

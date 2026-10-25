@@ -1,170 +1,287 @@
+"""BaseTable: everything a table needs except the write (upsert) strategy.
+
+Flow of a write, implemented by `_stamp_and_validate`:
+
+    DataFrame -> reject audit columns -> validate/coerce (pandera)
+              -> normalize values (`_prepare_df`) -> reject duplicate keys
+              -> rows + audit values
+
+Subclasses declare their columns and implement `upsert()`; see
+`TableType1` (staging table + MERGE) and `TableType2` (placeholder).
+"""
+
 from __future__ import annotations
 
+import datetime as dt
+import getpass
 from collections.abc import Sequence
-from typing import Any, cast
+from typing import Any, ClassVar, NamedTuple
 
 import pandas as pd
 import pandera.pandas as pa
-from sqlalchemy import Column, Float, MetaData, Numeric, String, Table
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    Float,
+    Integer,
+    MetaData,
+    Numeric,
+    SmallInteger,
+    String,
+    Table,
+    select,
+)
+from sqlalchemy.dialects import mssql
+from sqlalchemy.dialects.mssql import DATETIME2
 from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.types import TypeEngine
 
-from .table import TableType1
+from .validation import ValidationError, derive_schema, validate_frame
+
+AUDIT_CREATED_AT = "audit_created_at"
+AUDIT_CREATED_BY = "audit_created_by"
+AUDIT_UPDATED_AT = "audit_updated_at"
+AUDIT_UPDATED_BY = "audit_updated_by"
+AUDIT_COLUMN_NAMES = (AUDIT_CREATED_AT, AUDIT_CREATED_BY, AUDIT_UPDATED_AT, AUDIT_UPDATED_BY)
+
+# Nullable pandas dtype per SQLAlchemy integer type; most specific type first.
+_INTEGER_DTYPES: list[tuple[type[TypeEngine[Any]], str]] = [
+    (BigInteger, "Int64"),
+    (SmallInteger, "Int16"),
+    (Integer, "Int32"),
+]
+
+_IDENTIFIER_PREPARER = mssql.dialect().identifier_preparer
+
+
+def quote_identifier(name: str) -> str:
+    """Always bracket-quote a T-SQL identifier, escaping any `]` inside it."""
+    return str(_IDENTIFIER_PREPARER.quote_identifier(name))
+
+
+class Batch(NamedTuple):
+    """A validated, write-ready batch: rows (Python values only) plus audit values."""
+
+    columns: tuple[str, ...]
+    rows: list[dict[str, Any]]
+    audit: dict[str, Any]
+
+
+def _integer_dtype(sql_type: TypeEngine[Any]) -> str:
+    return next(dtype for cls, dtype in _INTEGER_DTYPES if isinstance(sql_type, cls))
 
 
 class BaseTable:
-    """Concrete base class for defining a database table.
+    """Base class for a SQL Server table backed by pandas DataFrames.
 
-    Not an interface/ABC — it is fully usable on its own (either directly,
-    by passing table_name/pk_columns/columns to the constructor, or via a
-    thin subclass that just sets class attributes). Standard behavior
-    (read/upsert) already works out of the box and never needs to be
-    redefined. Subclasses only need to override something when they want
-    non-standard behavior, e.g.:
-    - a different set of business columns (set `business_columns`, or
-      override `_business_columns()` for columns that must be built
-      dynamically)
-    - an explicit pandera validation schema (set `validation_schema`,
-      see `util.db.schemas`); if omitted, validation falls back to a
-      schema auto-derived from the SQLAlchemy columns
-    - a different upsert strategy (override `upsert_engine_cls` class
-      attribute, or pass `upsert_engine_cls` to the constructor, e.g.
-      `TableType2`); defaults to `TableType1`
+    Subclasses set `table_name`, implement `define_columns()` (fresh Column
+    objects on every call, exactly one or more with `primary_key=True`) and
+    inherit reading, validation and audit stamping. The pandera schema is
+    derived from the columns; set `validation_schema` only to override it.
 
-    Knows nothing about audit columns — that's owned entirely by the
-    upsert engine (default `TableType1`), so different tables can use
-    different upsert strategies without changing this class.
+    The four `audit_*` columns are managed entirely by this class: they are
+    appended to the table, filled by `_audit_values()`, and a DataFrame that
+    contains any of them is rejected.
     """
 
-    table_name: str | None = None
-    table_schema: str | None = None
-    pk_columns: Sequence[str] = ()
-    business_columns: Sequence[Column] = ()
-    validation_schema: pa.DataFrameSchema | None = None
-    chunksize: int | None = None
-    float_precision: int = 6
-    upsert_engine_cls: type = TableType1
+    table_name: ClassVar[str] = ""
+    table_schema: ClassVar[str | None] = None
+    validation_schema: ClassVar[pa.DataFrameSchema | None] = None
+    float_precision: ClassVar[int] = 8
 
     def __init__(
         self,
         engine: Engine,
-        table_name: str | None = None,
         schema: str | None = None,
-        pk_columns: Sequence[str] | None = None,
-        columns: Sequence[Column] | None = None,
         create_if_missing: bool = False,
-        validation_schema: pa.DataFrameSchema | None = None,
         chunksize: int | None = None,
-        float_precision: int | None = None,
-        upsert_engine_cls: type | None = None,
     ) -> None:
-        resolved_table_name = table_name or self.table_name
-        if not resolved_table_name:
-            raise ValueError("table_name must be set (class attribute or constructor argument)")
+        if not self.table_name:
+            raise ValueError(f"{type(self).__name__} must set table_name")
+        business_columns = self.define_columns()
+        if not business_columns:
+            raise ValueError(f"{type(self).__name__}.define_columns() returned no columns")
+        clashes = {c.name.lower() for c in business_columns} & set(AUDIT_COLUMN_NAMES)
+        if clashes:
+            raise ValueError(f"Column name(s) {sorted(clashes)} are reserved for audit columns")
 
-        resolved_pk_columns = (
-            tuple(pk_columns) if pk_columns is not None else tuple(self.pk_columns)
+        self.engine = engine
+        self.chunksize = chunksize
+        self.table = Table(
+            self.table_name,
+            MetaData(),
+            *business_columns,
+            *self._audit_columns(),
+            schema=schema if schema is not None else self.table_schema,
         )
-        if not resolved_pk_columns:
-            raise ValueError("pk_columns must be set (class attribute or constructor argument)")
+        self.primary_keys = tuple(c.name for c in self.table.primary_key.columns)
+        if not self.primary_keys:
+            raise ValueError(f"{type(self).__name__} needs at least one primary_key=True column")
+        self.business_column_names = tuple(c.name for c in business_columns)
+        self._schema = self.validation_schema or derive_schema(
+            self.table, exclude=AUDIT_COLUMN_NAMES
+        )
+        if create_if_missing:
+            self._create_table()
 
-        resolved_columns = list(columns) if columns is not None else list(self._business_columns())
-        if not resolved_columns:
-            raise ValueError(
-                "business columns must be set (business_columns attribute, "
-                "_business_columns() override, or constructor argument)"
+    @classmethod
+    def define_columns(cls) -> list[Column[Any]]:
+        """Return the table's business columns (no audit columns)."""
+        raise NotImplementedError(f"{cls.__name__} must implement define_columns()")
+
+    @staticmethod
+    def _audit_columns() -> list[Column[Any]]:
+        return [
+            Column(AUDIT_CREATED_AT, DATETIME2, nullable=False),
+            Column(AUDIT_CREATED_BY, String(128), nullable=False),
+            Column(AUDIT_UPDATED_AT, DATETIME2, nullable=True),
+            Column(AUDIT_UPDATED_BY, String(128), nullable=True),
+        ]
+
+    def _create_table(self) -> None:
+        self.table.metadata.create_all(self.engine, checkfirst=True, tables=[self.table])
+
+    def _audit_values(self) -> dict[str, Any]:
+        """Audit values for one write: a single UTC timestamp and OS user for all rows."""
+        now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+        user = getpass.getuser()
+        return {
+            AUDIT_CREATED_AT: now,
+            AUDIT_CREATED_BY: user,
+            AUDIT_UPDATED_AT: now,
+            AUDIT_UPDATED_BY: user,
+        }
+
+    def _prepare_df(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Return a copy of a validated DataFrame that is safe to hand to the driver.
+
+        normalizes each column by its SQLAlchemy type:
+        - String: `astype("string").str.strip()`; primary keys are also uppercased.
+        - Boolean: 1/0 (SQL Server `bit`).
+        - Integer: nullable `Int16`/`Int32`/`Int64` matching SmallInteger/Integer/BigInteger.
+        - Float/Numeric: rounded (a Numeric column's own scale wins; `float_precision`
+          is the fallback for plain Float).
+        Finally nulls become None in an object frame, so no NaN/NaT/pd.NA reaches
+        the driver.
+        """
+        prepared = df.copy()
+        for name in prepared.columns.intersection(self.table.c.keys()):
+            sql_type = self.table.c[name].type
+            try:
+                prepared[name] = self._normalize_series(prepared[name], name, sql_type)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValidationError(
+                    f"Column {name!r} of table {self.table.name!r} cannot be converted to "
+                    f"{sql_type!r}: {exc}"
+                ) from exc
+        return prepared.astype(object).where(prepared.notna(), None)
+
+    def _normalize_series(
+        self, series: pd.Series, name: str, sql_type: TypeEngine[Any]
+    ) -> pd.Series:
+        if isinstance(sql_type, String):
+            series = series.astype("string").str.strip()  # None -> <NA>
+            return series.str.upper() if name in self.primary_keys else series
+        if isinstance(sql_type, Boolean):
+            return series.astype("boolean").astype("Int8")
+        if isinstance(sql_type, Integer):
+            return series.astype(_integer_dtype(sql_type))
+        if isinstance(sql_type, (Float, Numeric)):
+            scale = getattr(sql_type, "scale", None)
+            return series.round(scale if scale is not None else self.float_precision)
+        return series
+
+    def _stamp_and_validate(self, df: pd.DataFrame) -> Batch:
+        """Validate `df` and turn it into a write-ready `Batch` (empty batch for empty input).
+
+        Raises ValidationError for caller-supplied audit columns, schema
+        violations, or duplicate primary-key values in the batch.
+        """
+        is_audit = df.columns.astype(str).str.lower().isin(AUDIT_COLUMN_NAMES)
+        if is_audit.any():
+            raise ValidationError(
+                f"Audit column(s) {list(df.columns[is_audit])} are managed by the backend and "
+                f"must not be supplied for table {self.table.name!r}."
+            )
+        if df.empty:
+            return Batch((), [], {})
+
+        prepared = self._prepare_df(validate_frame(self.table.name, df, self._schema))
+
+        duplicated = prepared.duplicated(subset=list(self.primary_keys), keep=False)
+        if duplicated.any():
+            keys = (
+                prepared.loc[duplicated, list(self.primary_keys)]
+                .drop_duplicates()
+                .to_dict(orient="records")
+            )
+            raise ValidationError(
+                f"Duplicate primary key value(s) {keys} (primary keys: "
+                f"{list(self.primary_keys)}) in the DataFrame for table {self.table.name!r}."
             )
 
-        resolved_schema = schema if schema is not None else self.table_schema
-        resolved_validation_schema = (
-            validation_schema if validation_schema is not None else self.validation_schema
-        )
-        resolved_chunksize = chunksize if chunksize is not None else self.chunksize
-        resolved_float_precision = (
-            float_precision if float_precision is not None else self.float_precision
-        )
-
-        resolved_upsert_engine_cls = upsert_engine_cls or self.upsert_engine_cls
-
-        metadata = MetaData(schema=resolved_schema)
-        self.table = Table(resolved_table_name, metadata, *resolved_columns, schema=resolved_schema)
-        self.pk_columns = resolved_pk_columns
-        self.chunksize = resolved_chunksize
-        self.float_precision = resolved_float_precision
-        self._engine = resolved_upsert_engine_cls(
-            engine,
-            table=self.table,
-            primary_keys=resolved_pk_columns,
-            create_if_missing=create_if_missing,
-            chunksize=resolved_chunksize,
-            validation_schema=resolved_validation_schema,
-        )
-
-    def _business_columns(self) -> list[Column]:
-        """Return the table's real/business columns (no audit columns).
-
-        Default implementation just returns `self.business_columns`.
-        Override only if a subclass needs to build columns dynamically
-        instead of declaring them as a class attribute.
-        """
-        return list(self.business_columns)
-
-    def prepare_df(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Normalize values before validation — never coerces types pandera already handles.
-
-        Only value-level cleanup that pandera's `coerce=True` can't do on its
-        own: strip/uppercase String PK columns, round Float/Numeric columns.
-        Bad values still raise (no `errors="coerce"`), so malformed input
-        fails here with a clear pandas error instead of silently turning
-        into NULL/NaN before validation ever sees it.
-        """
-        if df.empty:
-            return df.copy()
-
-        prepared_df = df.copy()
-        for column in self.table.columns:
-            if column.name not in prepared_df.columns:
-                continue
-            if column.name.startswith("audit_"):
-                continue
-
-            if isinstance(column.type, String) and column.name in self.pk_columns:
-                prepared_df[column.name] = prepared_df[column.name].map(
-                    lambda value: value.strip().upper() if isinstance(value, str) else value
-                )
-            elif isinstance(column.type, (Float, Numeric)):
-                # A column's own Numeric(precision, scale) is the source of
-                # truth for its decimal places; float_precision is only a
-                # fallback for plain Float columns, which carry no scale.
-                scale = getattr(column.type, "scale", None)
-                precision = scale if scale is not None else self.float_precision
-                non_null = prepared_df[column.name].notna()
-                prepared_df.loc[non_null, column.name] = pd.to_numeric(
-                    prepared_df.loc[non_null, column.name]
-                ).round(precision)
-        return prepared_df
+        columns = tuple(prepared.columns.intersection(self.business_column_names, sort=False))
+        rows = [
+            {name: record[name] for name in columns}
+            for record in prepared.to_dict(orient="records")
+        ]
+        return Batch(columns, rows, self._audit_values())
 
     def upsert(self, df: pd.DataFrame, connection: Connection | None = None) -> None:
-        df = self.prepare_df(df)
-        self._engine.upsert(df, connection=connection)
+        """Write `df` into the table; each table type implements its own strategy."""
+        raise NotImplementedError(f"{type(self).__name__} does not implement upsert()")
 
     def read(self, limit: int | None = None) -> pd.DataFrame:
-        return cast(pd.DataFrame, self._engine.read(limit))
+        return self._read(limit=limit)
 
     def read_date_range(
         self,
         date_column: str,
-        start_date: Any | None = None,
-        end_date: Any | None = None,
+        start_date: dt.date | None = None,
+        end_date: dt.date | None = None,
         filters: dict[str, Any] | None = None,
         limit: int | None = None,
     ) -> pd.DataFrame:
-        return cast(
-            pd.DataFrame,
-            self._engine.read_date_range(
-                date_column,
-                start_date=start_date,
-                end_date=end_date,
-                filters=filters,
-                limit=limit,
-            ),
-        )
+        """Read rows with `start_date <= date_column <= end_date` (either bound optional)."""
+        date_expr = self._resolve_column(date_column)
+        conditions: list[ColumnElement[bool]] = []
+        if start_date is not None:
+            conditions.append(date_expr >= start_date)
+        if end_date is not None:
+            conditions.append(date_expr <= end_date)
+        return self._read(filters=filters, conditions=conditions, limit=limit)
+
+    def _read(
+        self,
+        filters: dict[str, Any] | None = None,
+        conditions: Sequence[ColumnElement[bool]] = (),
+        limit: int | None = None,
+    ) -> pd.DataFrame:
+        stmt = select(self.table)
+        for column_name, value in (filters or {}).items():
+            column = self._resolve_column(column_name)
+            if isinstance(value, (list, tuple, set, frozenset)):
+                stmt = stmt.where(column.in_(value))
+            else:
+                stmt = stmt.where(column == value)
+        for condition in conditions:
+            stmt = stmt.where(condition)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        return pd.read_sql(stmt, self.engine)
+
+    def _resolve_column(self, column_name: str) -> Column[Any]:
+        if column_name not in self.table.c:
+            raise ValueError(
+                f"Unknown column {column_name!r} for table {self.table.name!r}. "
+                f"Available columns: {[c.name for c in self.table.columns]}."
+            )
+        return self.table.c[column_name]
+
+    def _qualified_name(self) -> str:
+        """Bracket-quoted `[schema].[table]` name for use in raw T-SQL."""
+        if self.table.schema:
+            return f"{quote_identifier(self.table.schema)}.{quote_identifier(self.table.name)}"
+        return quote_identifier(self.table.name)

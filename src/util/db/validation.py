@@ -1,6 +1,9 @@
+"""Generic DataFrame validation against a SQLAlchemy Table, powered by pandera."""
+
 from __future__ import annotations
 
-from typing import Any, cast
+from collections.abc import Collection
+from typing import Any
 
 import pandas as pd
 import pandera.pandas as pa
@@ -8,10 +11,9 @@ from pandera.errors import SchemaErrors
 from sqlalchemy import Boolean, Date, DateTime, Float, Integer, Numeric, String, Table
 from sqlalchemy.types import TypeEngine
 
-from .schema import AUDIT_COLUMNS
-
 # Ordered so more specific SQLAlchemy types are matched before their bases.
-_SQLALCHEMY_TO_PANDERA: list[tuple] = [
+# DATETIME2 is a DateTime subclass, so it resolves through the DateTime entry.
+_SQLALCHEMY_TO_PANDERA: list[tuple[type[TypeEngine[Any]], Any]] = [
     (Boolean, bool),
     (Integer, "Int64"),
     (Numeric, float),
@@ -26,66 +28,38 @@ class ValidationError(ValueError):
     """Raised when row data does not match the target table's schema."""
 
 
-def _pandera_dtype(sa_type: TypeEngine) -> Any:
+def _pandera_dtype(sa_type: TypeEngine[Any]) -> Any:
     for sa_cls, pandera_dtype in _SQLALCHEMY_TO_PANDERA:
         if isinstance(sa_type, sa_cls):
             return pandera_dtype
     return object
 
 
-def _build_schema(table: Table) -> pa.DataFrameSchema:
-    """Build a pandera schema from a table's business columns.
+def derive_schema(table: Table, exclude: Collection[str] = ()) -> pa.DataFrameSchema:
+    """Build a strict pandera schema from a table's columns, skipping `exclude`.
 
-    audit_* columns are intentionally excluded — they're system-managed by
-    the upsert engine and must never be caller-supplied. Because the
-    schema is `strict=True`, supplying an audit_* (or any other unknown)
-    column raises a validation error.
+    A column is required unless it is nullable or has a default. `strict=True`
+    rejects any column that is not in the schema.
     """
     columns: dict[str, pa.Column] = {}
     for column in table.columns:
-        if column.name in AUDIT_COLUMNS:
+        if column.name in exclude:
             continue
-        is_nullable = bool(column.nullable)
-        required = not is_nullable and column.default is None and column.server_default is None
+        nullable = bool(column.nullable)
         columns[column.name] = pa.Column(
             _pandera_dtype(column.type),
-            nullable=is_nullable,
-            required=required,
+            nullable=nullable,
+            required=not nullable and column.default is None and column.server_default is None,
             coerce=True,
         )
     return pa.DataFrameSchema(columns, strict=True, coerce=True)
 
 
-def validate_rows(
-    table: Table,
-    df: pd.DataFrame,
-    schema: pa.DataFrameSchema | None = None,
-) -> list[dict[str, Any]]:
-    """Validate a DataFrame of rows against a table's columns, using pandera.
-
-    `schema` is an optional explicit pandera `DataFrameSchema` (see
-    `util.db.schemas`); if omitted, a schema is auto-derived from the
-    SQLAlchemy Table's columns instead.
-
-    - Rejects unknown columns (pandera `strict=True`).
-    - Rejects any caller-supplied audit_* column (excluded from an
-      auto-derived schema, so they're treated as unknown columns).
-    - Rejects rows missing a required (non-nullable, no default) column,
-      excluding audit_* columns.
-    """
-    if df.empty:
-        return []
-    df = df.copy()
-
-    if schema is None:
-        schema = _build_schema(table)
-
+def validate_frame(table_name: str, df: pd.DataFrame, schema: pa.DataFrameSchema) -> pd.DataFrame:
+    """Validate and coerce `df` against `schema`, reporting every failure at once."""
     try:
-        validated_df = schema.validate(df, lazy=True)
+        return schema.validate(df.copy(), lazy=True)
     except SchemaErrors as exc:
         raise ValidationError(
-            f"Row validation failed for table {table.name!r}:\n{exc.failure_cases}"
+            f"Row validation failed for table {table_name!r}:\n{exc.failure_cases}"
         ) from exc
-
-    validated_df = validated_df.astype(object).where(pd.notnull(validated_df), None)
-    return cast(list[dict[str, Any]], validated_df.to_dict(orient="records"))

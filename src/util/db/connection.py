@@ -1,68 +1,49 @@
 from __future__ import annotations
 
-import json
-import os
 from pathlib import Path
-from typing import Any, cast
 
 from sqlalchemy import create_engine
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import URL, Engine
 
-from util.env import ENV_PATH  # noqa: F401  (imported for its .env-loading side effect)
+from util.config import BACKEND_MSSQL_PYTHON, BACKEND_PYODBC, DbConfig, load_db_config
 
-# Connection config lives outside the repo, so no server/database
-# details (or credentials, if a non-trusted connection is ever needed) are
-# committed to source control. The path itself comes from util/.env's
-# DB_CONNECTION_CONFIG_PATH.
-DEFAULT_CONNECTION_CONFIG_PATH = Path(os.environ.get("DB_CONNECTION_CONFIG_PATH", default=""))
-
-
-def load_connection_config(path: Path | None = None) -> dict[str, Any]:
-    """Load DB connection settings from a JSON file under DB_CONNECTION_CONFIG_PATH.
-
-    Expected keys: driver, server, database, trusted_connection
-    (plus username/password if trusted_connection is false).
-    Optional key: trust_server_certificate (default True) — ODBC Driver 18+
-    encrypts connections by default and rejects self-signed/untrusted
-    certificates, which a local SQL Server Express instance typically has;
-    this bypasses that check for such local/dev instances.
-    """
-    config_path = path or DEFAULT_CONNECTION_CONFIG_PATH
-    if not config_path.exists():
-        raise FileNotFoundError(
-            f"Database connection config not found at {config_path}. "
-            "Create it with keys: driver, server, database, trusted_connection "
-            "(and username/password if not using a trusted connection)."
-        )
-    return cast(dict[str, Any], json.loads(config_path.read_text(encoding="utf-8")))
+_DIALECTS = {
+    BACKEND_PYODBC: "mssql+pyodbc",
+    BACKEND_MSSQL_PYTHON: "mssql+mssqlpython",
+}
 
 
-def build_connection_url(config: dict[str, Any]) -> str:
-    driver = config["driver"].replace(" ", "+")
-    server = config["server"]
-    database = config["database"]
-    trust_cert = "yes" if config.get("trust_server_certificate", True) else "no"
-    if config.get("trusted_connection", True):
-        return (
-            f"mssql+pyodbc://@{server}/{database}?trusted_connection=yes"
-            f"&driver={driver}&TrustServerCertificate={trust_cert}"
-        )
-    username = config["username"]
-    password = config["password"]
-    return (
-        f"mssql+pyodbc://{username}:{password}@{server}/{database}"
-        f"?driver={driver}&TrustServerCertificate={trust_cert}"
+def build_url(config: DbConfig) -> URL:
+    """Build the SQLAlchemy URL for `config`; credentials are escaped by `URL`."""
+    query: dict[str, str] = {
+        "TrustServerCertificate": "yes" if config.trust_server_certificate else "no",
+    }
+    if config.backend == BACKEND_PYODBC:
+        query["driver"] = config.driver
+    if config.trusted_connection:
+        query["trusted_connection"] = "yes"
+    return URL.create(
+        _DIALECTS[config.backend],
+        username=None if config.trusted_connection else config.username,
+        password=None if config.trusted_connection else config.password,
+        host=config.server,
+        database=config.database,
+        query=query,
     )
 
 
-def get_engine(path: Path | None = None) -> Engine:
-    """Build a SQLAlchemy Engine from the DB_CONNECTION_CONFIG_PATH connection config.
+def create_db_engine(config: DbConfig) -> Engine:
+    """Create an Engine for `config`.
 
-    `fast_executemany=True` batches parameter arrays into a single ODBC
-    call for executemany-style statements (e.g. the staging-table insert
-    in TableType1.upsert), instead of pyodbc's default of one round trip
-    per row — this is the difference between a multi-thousand-row upsert
-    taking under a second vs. tens of seconds or more.
+    With pyodbc, `fast_executemany=True` sends executemany-style statements
+    (the staging-table insert in `TableType1.upsert`) as one ODBC array call
+    instead of one round trip per row.
     """
-    config = load_connection_config(path)
-    return create_engine(build_connection_url(config), fast_executemany=True)
+    if config.backend == BACKEND_PYODBC:
+        return create_engine(build_url(config), fast_executemany=True)
+    return create_engine(build_url(config))
+
+
+def get_sql_engine(path: Path | None = None) -> Engine:
+    """Build an Engine from the connection config at `path` or DB_CONNECTION_CONFIG_PATH."""
+    return create_db_engine(load_db_config(path))

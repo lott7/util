@@ -1,23 +1,23 @@
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import Boolean, Column, Date, String
 
-from ..base import BaseTable
-from ..schemas.us_equities_ingest_status import us_equities_ingest_status_schema
+from ..table_type1 import TableType1
 
 
-class UsEquitiesIngestStatusTable(BaseTable):
+class UsEquitiesIngestStatusTable(TableType1):
     """Per-symbol ingest coverage summary for pulled EOD price ranges.
 
-    The `delisted` flag is NULL for active symbols and True once a symbol
-    has been confirmed delisted and pulled one final time.
+    The `delisted` flag is True once a symbol has been confirmed delisted and
+    pulled one final time.
     """
 
     table_name = "us_equities_ingest_status"
-    pk_columns = ("symbol", "exchange")
-    validation_schema = us_equities_ingest_status_schema
 
-    def _business_columns(self) -> list[Column]:
+    @classmethod
+    def define_columns(cls) -> list[Column[Any]]:
         return [
             Column("symbol", String(32), nullable=False, primary_key=True),
             Column("exchange", String(32), nullable=False, primary_key=True),

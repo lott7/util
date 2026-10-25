@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import BigInteger, Column, Date, Numeric, String
 
-from ..base import BaseTable
-from ..schemas.us_equities import us_equities_schema
+from ..table_type1 import TableType1
 
 # Raw quotes never need more than cent-level precision; adjusted_close gets
 # extra scale because cumulative split/dividend adjustment factors on
@@ -12,14 +13,13 @@ _PRICE = Numeric(12, 4)
 _ADJUSTED_PRICE = Numeric(18, 6)
 
 
-class UsEquitiesTable(BaseTable):
-    """First concrete table: daily equity OHLCV prices."""
+class UsEquitiesTable(TableType1):
+    """Daily equity OHLCV prices."""
 
     table_name = "us_equities"
-    pk_columns = ("symbol", "exchange", "date")
-    validation_schema = us_equities_schema
 
-    def _business_columns(self) -> list[Column]:
+    @classmethod
+    def define_columns(cls) -> list[Column[Any]]:
         return [
             Column("symbol", String(32), nullable=False, primary_key=True),
             Column("exchange", String(32), nullable=False, primary_key=True),
