@@ -1,4 +1,4 @@
-"""Generic DataFrame validation against a SQLAlchemy Table, powered by pandera."""
+"""Validate DataFrames against a SQLAlchemy table with pandera."""
 
 from __future__ import annotations
 

@@ -24,9 +24,9 @@ def _write(path: Path, **data: object) -> Path:
 # --- DbConfig / loading -----------------------------------------------------
 
 
-def test_defaults_are_pyodbc_with_trusted_connection() -> None:
+def test_defaults_are_mssql_python_with_trusted_connection() -> None:
     cfg = DbConfig(server="srv", database="db")
-    assert cfg.backend == "pyodbc"
+    assert cfg.backend == "mssql-python"
     assert cfg.trusted_connection
     assert cfg.trust_server_certificate
 
@@ -52,7 +52,7 @@ def test_from_mapping_ignores_unknown_keys() -> None:
 
 
 def test_load_db_config_reads_the_given_file(tmp_path: Path) -> None:
-    path = _write(tmp_path / "c.json", server="s", database="d", backend="mssql-python")
+    path = _write(tmp_path / "c.json", server="s", database="d")
     assert load_db_config(path).backend == "mssql-python"
 
 
@@ -78,7 +78,7 @@ def test_unset_config_path_is_an_explicit_error(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_pyodbc_trusted_url() -> None:
-    url = connection.build_url(DbConfig(server=r"host\SQLEXPRESS", database="db"))
+    url = connection.build_url(DbConfig(server=r"host\SQLEXPRESS", database="db", backend="pyodbc"))
     assert url.drivername == "mssql+pyodbc"
     assert url.host == r"host\SQLEXPRESS"
     assert url.database == "db"
@@ -105,20 +105,20 @@ def test_special_characters_in_credentials_are_escaped() -> None:
 
 
 def test_mssql_python_url_has_no_odbc_driver() -> None:
-    url = connection.build_url(DbConfig(server="s", database="d", backend="mssql-python"))
+    url = connection.build_url(DbConfig(server="s", database="d"))
     assert url.drivername == "mssql+mssqlpython"
     assert "driver" not in url.query
 
 
 def test_pyodbc_engine_enables_fast_executemany() -> None:
     with patch.object(connection, "create_engine", return_value=MagicMock()) as create:
-        connection.create_db_engine(DbConfig(server="s", database="d"))
+        connection.create_db_engine(DbConfig(server="s", database="d", backend="pyodbc"))
     assert create.call_args.kwargs == {"fast_executemany": True}
 
 
 def test_mssql_python_engine_does_not_pass_pyodbc_options() -> None:
     with patch.object(connection, "create_engine", return_value=MagicMock()) as create:
-        connection.create_db_engine(DbConfig(server="s", database="d", backend="mssql-python"))
+        connection.create_db_engine(DbConfig(server="s", database="d"))
     assert create.call_args.kwargs == {}
 
 

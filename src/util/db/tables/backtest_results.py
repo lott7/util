@@ -1,3 +1,5 @@
+"""Define the backtest results table."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -19,7 +21,7 @@ class BacktestResultsTable(TableType1):
 
     Strategy rows store weights and performance attribution as ticker-keyed
     JSON objects in bounded VARCHAR columns. Benchmark rows use sentinels for
-    strategy keys and NULL for strategy-specific values. String keys are
+    strategy keys, including `lambda_fac`, and NULL for other strategy values. String keys are
     uppercased by the base table.
     """
 
@@ -27,6 +29,7 @@ class BacktestResultsTable(TableType1):
 
     @classmethod
     def define_columns(cls) -> list[Column[Any]]:
+        """Define columns for strategy and benchmark results."""
         return [
             Column("strategy", String(64), nullable=False, primary_key=True),
             Column("benchmark", String(32), nullable=False, primary_key=True),
