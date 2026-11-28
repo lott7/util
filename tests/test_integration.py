@@ -65,7 +65,14 @@ def test_upsert_inserts_then_updates_only_supplied_columns(table: ScratchTable) 
                     "qty": 5_000_000_000,
                     "active": True,
                 },
-                {"symbol": "b", "day": "2026-01-02", "price": 2.0, "note": None, "qty": None, "active": False},
+                {
+                    "symbol": "b",
+                    "day": "2026-01-02",
+                    "price": 2.0,
+                    "note": None,
+                    "qty": None,
+                    "active": False,
+                },
             ]
         )
     )

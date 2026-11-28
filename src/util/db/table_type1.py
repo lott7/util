@@ -78,7 +78,9 @@ class TableType1(BaseTable):
         quote = quote_identifier
         update_columns = [c for c in columns if c not in self.primary_keys]
 
-        on_clause = " AND ".join(f"target.{quote(c)} = source.{quote(c)}" for c in self.primary_keys)
+        on_clause = " AND ".join(
+            f"target.{quote(c)} = source.{quote(c)}" for c in self.primary_keys
+        )
         set_parts = [f"target.{quote(c)} = source.{quote(c)}" for c in update_columns]
         set_parts += [
             f"target.{quote(AUDIT_UPDATED_AT)} = :{AUDIT_UPDATED_AT}",

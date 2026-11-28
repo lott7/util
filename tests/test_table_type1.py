@@ -58,7 +58,9 @@ def _kinds(conn: MagicMock) -> list[str]:
 
 
 def _merge_sql(conn: MagicMock) -> str:
-    return next(c.args[0].text for c in conn.execute.call_args_list if isinstance(c.args[0], TextClause))
+    return next(
+        c.args[0].text for c in conn.execute.call_args_list if isinstance(c.args[0], TextClause)
+    )
 
 
 def test_upsert_stages_merges_and_drops_in_order() -> None:
