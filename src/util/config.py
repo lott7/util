@@ -43,7 +43,7 @@ class DbConfig:
 
     server: str
     database: str
-    backend: str = BACKEND_PYODBC
+    backend: str = BACKEND_MSSQL_PYTHON  # BACKEND_PYODBC
     driver: str = DEFAULT_ODBC_DRIVER
     trusted_connection: bool = True
     trust_server_certificate: bool = True

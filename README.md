@@ -27,6 +27,7 @@ src/util/
     table_type1.py     TableType1(BaseTable): staging table + MERGE upsert
     table_type2.py     TableType2(BaseTable): placeholder, upsert() not implemented yet
     tables/            concrete tables, one module each (columns live with the table)
+                       (us_equities*, us_tickers, backtest_results)
 ```
 
 - **`BaseTable`** owns everything shared: building the SQLAlchemy `Table` from `define_columns()`, deriving primary keys from `primary_key=True` columns, the four `audit_*` columns (`DATETIME2`), `_stamp_and_validate`, `_prepare_df`, `_audit_values`, `_create_table`, `read` and `read_date_range`. Subclasses only implement `upsert()`.
@@ -102,6 +103,11 @@ UTIL_RUN_INTEGRATION=1 pytest -m integration # real database, scratch table drop
 Set `UTIL_LOG_ROOT` to change where logs and upsert failure dumps are written (default `C:\logs`).
 
 ### Existing databases
+
+For an existing `dbo.backtest_results`, run
+[`scripts/add_backtest_attribution_columns.sql`](scripts/add_backtest_attribution_columns.sql)
+before using the new result columns. Existing rows retain NULL for both columns;
+`create_if_missing` does not alter an existing table.
 
 New tables get `DATETIME2` audit timestamps. Tables created by the previous version have `datetimeoffset` audit columns; they keep working (new UTC values are stored with a +00:00 offset), but `create_if_missing` never alters existing tables. To convert one to `DATETIME2`, normalize to UTC first, because a plain `ALTER COLUMN` would keep the old local clock time and drop the offset:
 

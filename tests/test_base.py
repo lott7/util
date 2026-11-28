@@ -173,7 +173,7 @@ def test_prepare_df_rounds_numeric_to_its_own_scale() -> None:
 
 
 def test_prepare_df_uses_float_precision_for_plain_float() -> None:
-    assert _table()._prepare_df(_good_df(amount=1.23456789)).loc[0, "amount"] == 1.234568
+    assert _table()._prepare_df(_good_df(amount=1.234567891)).loc[0, "amount"] == 1.23456789
 
 
 def test_prepare_df_turns_nulls_into_none() -> None:

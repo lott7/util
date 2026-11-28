@@ -17,6 +17,7 @@ new_paths = [
     (workspace_root / "util" / "src").resolve(),
     (workspace_root / "eodhd_client" / "src").resolve(),
     (workspace_root / "alpha_engine" / "src").resolve(),
+    (workspace_root / "dev_stack" / "src").resolve(),
 ]
 
 # Create/use your own .pth file

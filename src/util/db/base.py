@@ -163,6 +163,7 @@ class BaseTable:
         - Integer: nullable `Int16`/`Int32`/`Int64` matching SmallInteger/Integer/BigInteger.
         - Float/Numeric: rounded (a Numeric column's own scale wins; `float_precision`
           is the fallback for plain Float).
+        Float/Numeric infinities become null.
         Finally nulls become None in an object frame, so no NaN/NaT/pd.NA reaches
         the driver.
         """
@@ -190,7 +191,9 @@ class BaseTable:
             return series.astype(_integer_dtype(sql_type))
         if isinstance(sql_type, (Float, Numeric)):
             scale = getattr(sql_type, "scale", None)
-            return series.round(scale if scale is not None else self.float_precision)
+            rounded = series.round(scale if scale is not None else self.float_precision)
+            # SQL Server rejects +/-inf; store them as NULL.
+            return rounded.mask(rounded.isin([float("inf"), float("-inf")]))
         return series
 
     def _stamp_and_validate(self, df: pd.DataFrame) -> Batch:
