@@ -1,0 +1,29 @@
+python = "3.13"
+src_dir = "src"
+install_command = "pip install -e \".[dev]\""
+
+# Baseline: existing findings. Remove entries as files are fixed.
+[ruff.per_file_ignores]
+"example.py" = ["D100", "D103"]
+"scripts/setup_lott7_modules.py" = ["D100"]
+"src/util/__init__.py" = ["D104"]
+"src/util/config.py" = ["D102", "D105"]
+"src/util/db/__init__.py" = ["D104"]
+"src/util/db/base.py" = ["D102", "D107"]
+"src/util/db/connection.py" = ["D100"]
+"src/util/db/table_type2.py" = ["D102"]
+"src/util/db/tables/__init__.py" = ["D104"]
+"src/util/db/tables/us_equities.py" = ["D100", "D102"]
+"src/util/db/tables/us_equities_archived.py" = ["D100"]
+"src/util/db/tables/us_equities_ingest_status.py" = ["D100", "D102"]
+"src/util/db/tables/us_tickers.py" = ["D100", "D102"]
+"src/util/logging_config.py" = ["D100"]
+"tests/test_table_type1.py" = ["RUF059"]
+
+[mypy]
+files = ["src", "tests"]
+mypy_path = ["src"]
+explicit_package_bases = true
+ignore_missing_imports = ["pandera.*", "pytest"]
+# Baseline: modules with existing strict errors. Remove entries as modules are fixed.
+ignore_errors = ["util.logging_config", "util.db.base", "tests.test_base", "tests.test_integration"]
