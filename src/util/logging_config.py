@@ -26,12 +26,8 @@ def build_logging_config(
 ) -> dict[str, Any]:
     """Build a `logging.config.dictConfig`-compatible dict for `app_name`.
 
-    Each repo should pass its own `app_name` (e.g. "etf_rep_strat") so it
-    gets its own rotating log file (`<log_dir>/<app_name>.log`), isolated
-    from other repos' logging. `log_dir` is typically an absolute path
-    inside the calling repo (e.g. `<external_log_root>`) so log files land
-    next to that repo's code rather than wherever the process happened
-    to be launched from.
+    Give each application its own `app_name` to write to a separate rotating
+    log file at `<log_dir>/<app_name>.log`.
     """
     log_path = Path(log_dir)
     log_path.mkdir(parents=True, exist_ok=True)

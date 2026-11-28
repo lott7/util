@@ -45,6 +45,7 @@ def test_primary_keys() -> None:
         "rank",
         "top_n",
         "target_symbol_count",
+        "lambda_fac",
     )
 
 
@@ -147,7 +148,7 @@ def test_backtest_results_strategy_and_benchmark_rows_validate() -> None:
         "annualized_return": 0.1,
         "sharpe_ratio": float("nan"),
         "weights": None,
-        "lambda_fac": None,
+        "lambda_fac": NO_INT,
         "performance_attr": None,
     }
     batch = BacktestResultsTable(MagicMock())._stamp_and_validate(
@@ -163,5 +164,10 @@ def test_backtest_results_strategy_and_benchmark_rows_validate() -> None:
     assert benchmark["train_start"] is None
     assert benchmark["sharpe_ratio"] is None
     assert benchmark["weights"] is None
-    assert benchmark["lambda_fac"] is None
+    assert benchmark["lambda_fac"] == NO_INT
     assert benchmark["performance_attr"] is None
+
+    with pytest.raises(ValidationError, match="lambda_fac"):
+        BacktestResultsTable(MagicMock())._stamp_and_validate(
+            pd.DataFrame([strategy_row | {"lambda_fac": None}])
+        )

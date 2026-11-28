@@ -1,9 +1,4 @@
-"""Environment and database connection configuration.
-
-Nothing here runs at import time: the `.env` file is only loaded when
-`load_env()` is called, and the connection config file is only read by
-`load_db_config()`.
-"""
+"""Load environment variables and database connection settings on demand."""
 
 from __future__ import annotations
 
@@ -43,7 +38,7 @@ class DbConfig:
 
     server: str
     database: str
-    backend: str = BACKEND_MSSQL_PYTHON  # BACKEND_PYODBC
+    backend: str = BACKEND_MSSQL_PYTHON
     driver: str = DEFAULT_ODBC_DRIVER
     trusted_connection: bool = True
     trust_server_certificate: bool = True

@@ -77,7 +77,7 @@ class BaseTable:
     """Base class for a SQL Server table backed by pandas DataFrames.
 
     Subclasses set `table_name`, implement `define_columns()` (fresh Column
-    objects on every call, exactly one or more with `primary_key=True`) and
+    objects on every call, at least one with `primary_key=True`) and
     inherit reading, validation and audit stamping. The pandera schema is
     derived from the columns; set `validation_schema` only to override it.
 
@@ -157,15 +157,14 @@ class BaseTable:
     def _prepare_df(self, df: pd.DataFrame) -> pd.DataFrame:
         """Return a copy of a validated DataFrame that is safe to hand to the driver.
 
-        normalizes each column by its SQLAlchemy type:
+        Normalize each column by its SQLAlchemy type:
         - String: `astype("string").str.strip()`; primary keys are also uppercased.
         - Boolean: 1/0 (SQL Server `bit`).
         - Integer: nullable `Int16`/`Int32`/`Int64` matching SmallInteger/Integer/BigInteger.
         - Float/Numeric: rounded (a Numeric column's own scale wins; `float_precision`
           is the fallback for plain Float).
         Float/Numeric infinities become null.
-        Finally nulls become None in an object frame, so no NaN/NaT/pd.NA reaches
-        the driver.
+        Nulls become None in an object frame, so no NaN/NaT/pd.NA reaches the driver.
         """
         prepared = df.copy()
         for name in prepared.columns.intersection(self.table.c.keys()):

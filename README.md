@@ -80,8 +80,6 @@ Server/database settings (and credentials, if not using a trusted connection) ar
   "server": "<server[\\instance]>",
   "database": "<database name>",
   "trusted_connection": true,
-  "backend": "pyodbc",
-  "driver": "ODBC Driver 18 for SQL Server",
   "trust_server_certificate": true
 }
 ```
@@ -90,7 +88,7 @@ Only `server` and `database` are required. For SQL authentication set `"trusted_
 
 ### Choosing the driver
 
-`backend` is `"pyodbc"` (default) or `"mssql-python"` (`pip install -e ".[mssql-python]"`; needs SQLAlchemy 2.1+). In a local benchmark (SQL Server 2022 Express, 20k-row upserts) pyodbc with `fast_executemany=True` took about 0.7-0.9 s and mssql-python about 3.4 s, so pyodbc stays the default. Re-run the comparison before switching.
+`backend` defaults to `"mssql-python"`. Set it to `"pyodbc"` to use the ODBC driver instead. In a local benchmark (SQL Server 2022 Express, 20k-row upserts) pyodbc with `fast_executemany=True` took about 0.7-0.9 s and mssql-python about 3.4 s.
 
 ## Development
 
