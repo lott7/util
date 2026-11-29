@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 import pytest
@@ -82,15 +82,15 @@ def test_upsert_inserts_then_updates_only_supplied_columns(table: ScratchTable) 
     assert first.loc["A", "qty"] == 5_000_000_000
     assert bool(first.loc["A", "active"]) is True
     assert bool(first.loc["B", "active"]) is False
-    assert pd.isna(first.loc["B", "qty"])
+    assert pd.isna(cast(Any, first.loc["B", "qty"]))
     assert first["audit_updated_at"].isna().all()
 
     table.upsert(pd.DataFrame([{"symbol": "A", "day": "2026-01-02", "price": 9.5}]))
     second = table.read().set_index("symbol")
     assert second.loc["A", "price"] == 9.5
     assert second.loc["A", "note"] == "keep"
-    assert pd.notna(second.loc["A", "audit_updated_at"])
-    assert second.loc["A", "audit_created_at"] == first.loc["A", "audit_created_at"]
+    assert pd.notna(cast(Any, second.loc["A", "audit_updated_at"]))
+    assert cast(Any, second.loc["A", "audit_created_at"]) == first.loc["A", "audit_created_at"]
 
 
 def test_audit_columns_are_datetime2(table: ScratchTable) -> None:
