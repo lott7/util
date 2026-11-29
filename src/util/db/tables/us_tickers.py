@@ -1,3 +1,5 @@
+"""Define the curated US ticker table."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -8,7 +10,7 @@ from ..table_type1 import TableType1
 
 
 class UsTickersTable(TableType1):
-    """Curated NYSE/NASDAQ ticker universe.
+    """Store a curated NYSE/NASDAQ ticker universe.
 
     Populated by eodhd_client's periodic ticker-list sync. `delisted` records
     whether EODHD marks the ticker inactive. `archived` defaults to 0 on
@@ -19,6 +21,7 @@ class UsTickersTable(TableType1):
 
     @classmethod
     def define_columns(cls) -> list[Column[Any]]:
+        """Define ticker identity and status columns."""
         return [
             Column("symbol", String(32), nullable=False, primary_key=True),
             Column("exchange", String(32), nullable=False, primary_key=True),

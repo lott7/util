@@ -1,4 +1,4 @@
-"""Compatibility shim: importing this module loads the central `.env` file.
+"""Load environment settings on import for backward compatibility.
 
 New code should call `util.config.load_env()` explicitly instead. This module
 only exists so downstream repos that import `util.env.ENV_PATH` for its

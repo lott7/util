@@ -1,3 +1,5 @@
+"""Build SQL Server URLs and engines from database settings."""
+
 from __future__ import annotations
 
 from pathlib import Path

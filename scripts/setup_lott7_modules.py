@@ -1,3 +1,5 @@
+"""Add workspace source directories to the shared Python environment."""
+
 import sys
 from pathlib import Path
 

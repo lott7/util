@@ -1,3 +1,5 @@
+"""Expose table definitions for market data and backtest results."""
+
 from .backtest_results import (
     NO_BENCHMARK,
     NO_INT,

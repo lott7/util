@@ -125,7 +125,7 @@ def test_upsert_is_a_no_op_for_an_empty_dataframe() -> None:
 
 
 def test_duplicate_primary_keys_raise_before_touching_the_engine() -> None:
-    engine, conn = _engine_and_conn()
+    engine, _ = _engine_and_conn()
     df = pd.concat([_df(n=1), _df(n=1)], ignore_index=True)
     with pytest.raises(ValidationError, match="Duplicate primary key"):
         QuotesTable(engine).upsert(df)

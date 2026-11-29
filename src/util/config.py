@@ -27,7 +27,7 @@ def load_env() -> None:
 
 @dataclass(frozen=True)
 class DbConfig:
-    """Validated database connection settings.
+    """Represent validated database connection settings.
 
     `backend` selects the Python driver (`pyodbc` or `mssql-python`). `driver`
     is the ODBC driver name and only applies to the `pyodbc` backend.
@@ -46,6 +46,7 @@ class DbConfig:
     password: str | None = None
 
     def __post_init__(self) -> None:
+        """Validate the backend and authentication settings."""
         if self.backend not in BACKENDS:
             raise ValueError(f"Unknown backend {self.backend!r}; expected one of {BACKENDS}.")
         if not self.trusted_connection and not (self.username and self.password):
@@ -53,6 +54,7 @@ class DbConfig:
 
     @classmethod
     def from_mapping(cls, data: dict[str, Any]) -> DbConfig:
+        """Build a database configuration from a mapping."""
         missing = [key for key in ("server", "database") if not data.get(key)]
         if missing:
             raise ValueError(f"Database connection config is missing required key(s): {missing}.")

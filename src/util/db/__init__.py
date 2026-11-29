@@ -1,3 +1,5 @@
+"""Expose SQL Server table utilities and database connection helpers."""
+
 from util.db.base import BaseTable
 from util.db.connection import get_sql_engine
 from util.db.table_type1 import TableType1

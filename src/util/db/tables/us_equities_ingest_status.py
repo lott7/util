@@ -1,3 +1,5 @@
+"""Define the US equity ingest coverage table."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -8,7 +10,7 @@ from ..table_type1 import TableType1
 
 
 class UsEquitiesIngestStatusTable(TableType1):
-    """Per-symbol ingest coverage summary for pulled EOD price ranges.
+    """Store per-symbol coverage for pulled EOD price ranges.
 
     The `delisted` flag is True once a symbol has been confirmed delisted and
     pulled one final time.
@@ -18,6 +20,7 @@ class UsEquitiesIngestStatusTable(TableType1):
 
     @classmethod
     def define_columns(cls) -> list[Column[Any]]:
+        """Define per-symbol ingest coverage columns."""
         return [
             Column("symbol", String(32), nullable=False, primary_key=True),
             Column("exchange", String(32), nullable=False, primary_key=True),

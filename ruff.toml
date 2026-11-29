@@ -13,21 +13,6 @@ convention = "google"
 
 [lint.per-file-ignores]
 "tests/**" = ["D"]
-"example.py" = ["D100", "D103"]
-"scripts/setup_lott7_modules.py" = ["D100"]
-"src/util/__init__.py" = ["D104"]
-"src/util/config.py" = ["D102", "D105"]
-"src/util/db/__init__.py" = ["D104"]
-"src/util/db/base.py" = ["D102", "D107"]
-"src/util/db/connection.py" = ["D100"]
-"src/util/db/table_type2.py" = ["D102"]
-"src/util/db/tables/__init__.py" = ["D104"]
-"src/util/db/tables/us_equities.py" = ["D100", "D102"]
-"src/util/db/tables/us_equities_archived.py" = ["D100"]
-"src/util/db/tables/us_equities_ingest_status.py" = ["D100", "D102"]
-"src/util/db/tables/us_tickers.py" = ["D100", "D102"]
-"src/util/logging_config.py" = ["D100"]
-"tests/test_table_type1.py" = ["RUF059"]
 
 [format]
 quote-style = "double"

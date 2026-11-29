@@ -25,7 +25,7 @@ _SQLALCHEMY_TO_PANDERA: list[tuple[type[TypeEngine[Any]], Any]] = [
 
 
 class ValidationError(ValueError):
-    """Raised when row data does not match the target table's schema."""
+    """Report row data that does not match the target table's schema."""
 
 
 def _pandera_dtype(sa_type: TypeEngine[Any]) -> Any:

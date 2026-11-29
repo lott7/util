@@ -1,4 +1,4 @@
-"""TableType1: bulk upsert through a temporary staging table and one MERGE."""
+"""Bulk upsert rows through a temporary staging table and one MERGE."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ DEFAULT_CHUNKSIZE = 10_000
 
 
 class TableType1(BaseTable):
-    """Upsert strategy: stage rows in a #temp table, then MERGE into the target.
+    """Stage rows in a temporary table, then merge them into the target.
 
     Only the columns present in the DataFrame are written: absent columns keep
     their stored value on update and take their server default on insert.
