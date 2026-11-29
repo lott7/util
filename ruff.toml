@@ -6,7 +6,6 @@ extend-exclude = []
 [lint]
 select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "C4", "RUF", "D"]
 ignore = []
-extend-ignore = ["W191", "D206"]
 
 [lint.pydocstyle]
 convention = "google"
@@ -16,5 +15,5 @@ convention = "google"
 
 [format]
 quote-style = "double"
-indent-style = "tab"
+indent-style = "space"
 line-ending = "auto"
