@@ -1,10 +1,12 @@
+"""Configure application logging with console and rotating file handlers."""
+
 from __future__ import annotations
 
 import logging
 import logging.config
 import os
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 # Overridable via the UTIL_LOG_ROOT environment variable.
 EXTERNAL_LOG_ROOT = Path(os.environ.get("UTIL_LOG_ROOT", r"C:\logs"))
@@ -94,7 +96,4 @@ def get_logger(level: str = "INFO") -> logging.Logger:
     Applications call this once at startup; the library itself only logs through
     `util.logging_config.logger` and never configures logging on import.
     """
-    return cast(
-        logging.Logger,
-        configure_logging("util", log_dir=EXTERNAL_LOG_ROOT / "util", level=level),
-    )
+    return configure_logging("util", log_dir=EXTERNAL_LOG_ROOT / "util", level=level)

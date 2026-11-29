@@ -1,4 +1,4 @@
-"""TableType2: placeholder for an alternative upsert strategy."""
+"""Provide a placeholder for an alternative upsert strategy."""
 
 from __future__ import annotations
 
@@ -9,11 +9,12 @@ from .base import BaseTable
 
 
 class TableType2(BaseTable):
-    """Alternative upsert strategy, not implemented yet.
+    """Represent an alternative upsert strategy that is not implemented yet.
 
     Inherits everything shared (columns, audit handling, validation, reads)
     from `BaseTable`; only `upsert()` is missing.
     """
 
     def upsert(self, df: pd.DataFrame, connection: Connection | None = None) -> None:
+        """Reject writes until the alternative strategy is implemented."""
         raise NotImplementedError("TableType2.upsert() is not implemented yet")

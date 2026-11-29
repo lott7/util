@@ -1,3 +1,5 @@
+"""Define the daily US equity price table."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -14,12 +16,13 @@ _ADJUSTED_PRICE = Numeric(18, 6)
 
 
 class UsEquitiesTable(TableType1):
-    """Daily equity OHLCV prices."""
+    """Store daily equity OHLCV prices."""
 
     table_name = "us_equities"
 
     @classmethod
     def define_columns(cls) -> list[Column[Any]]:
+        """Define equity price and volume columns."""
         return [
             Column("symbol", String(32), nullable=False, primary_key=True),
             Column("exchange", String(32), nullable=False, primary_key=True),

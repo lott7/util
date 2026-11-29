@@ -17,7 +17,7 @@ NO_INT = -1
 
 
 class BacktestResultsTable(TableType1):
-    """Backtest results: one row per strategy run and one row per benchmark and test year.
+    """Store one row per strategy run and one per benchmark and test year.
 
     Strategy rows store weights and performance attribution as ticker-keyed
     JSON objects in bounded VARCHAR columns. Benchmark rows use sentinels for

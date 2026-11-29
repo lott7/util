@@ -48,7 +48,8 @@ def _good_df(**overrides: Any) -> pd.DataFrame:
 
 
 def _sql(stmt: Any) -> str:
-    return str(stmt.compile(dialect=mssql.dialect(), compile_kwargs={"literal_binds": True}))
+    dialect = mssql.dialect()  # type: ignore[no-untyped-call]
+    return str(stmt.compile(dialect=dialect, compile_kwargs={"literal_binds": True}))
 
 
 # --- construction -----------------------------------------------------------

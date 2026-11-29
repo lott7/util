@@ -1,3 +1,5 @@
+"""Write and read an example equity price with the configured database."""
+
 # Connection config (server, database, backend, credentials if not using
 # integrated auth) lives outside the repo at DB_CONNECTION_CONFIG_PATH,
 # never committed to source control.
@@ -7,6 +9,7 @@ from util.db import UsEquitiesTable, get_sql_engine
 
 
 def main() -> None:
+    """Upsert an example price and print the latest rows."""
     engine = get_sql_engine()
     table = UsEquitiesTable(engine, create_if_missing=True)
 

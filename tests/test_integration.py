@@ -95,7 +95,7 @@ def test_upsert_inserts_then_updates_only_supplied_columns(table: ScratchTable) 
 
 def test_audit_columns_are_datetime2(table: ScratchTable) -> None:
     with table.engine.connect() as conn:
-        types = dict(
+        types: dict[str, str] = dict(
             conn.execute(
                 text(
                     "select column_name, data_type from information_schema.columns "

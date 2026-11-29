@@ -1,4 +1,4 @@
-"""BaseTable: everything a table needs except the write (upsert) strategy.
+"""Provide shared table operations apart from the upsert strategy.
 
 Flow of a write, implemented by `_stamp_and_validate`:
 
@@ -15,7 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import getpass
 from collections.abc import Sequence
-from typing import Any, ClassVar, NamedTuple
+from typing import Any, ClassVar, Literal, NamedTuple
 
 import pandas as pd
 import pandera.pandas as pa
@@ -47,13 +47,13 @@ AUDIT_UPDATED_BY = "audit_updated_by"
 AUDIT_COLUMN_NAMES = (AUDIT_CREATED_AT, AUDIT_CREATED_BY, AUDIT_UPDATED_AT, AUDIT_UPDATED_BY)
 
 # Nullable pandas dtype per SQLAlchemy integer type; most specific type first.
-_INTEGER_DTYPES: list[tuple[type[TypeEngine[Any]], str]] = [
+_INTEGER_DTYPES: list[tuple[type[TypeEngine[Any]], Literal["Int64", "Int16", "Int32"]]] = [
     (BigInteger, "Int64"),
     (SmallInteger, "Int16"),
     (Integer, "Int32"),
 ]
 
-_IDENTIFIER_PREPARER = mssql.dialect().identifier_preparer
+_IDENTIFIER_PREPARER = mssql.dialect().identifier_preparer  # type: ignore[no-untyped-call]
 
 
 def quote_identifier(name: str) -> str:
@@ -62,19 +62,19 @@ def quote_identifier(name: str) -> str:
 
 
 class Batch(NamedTuple):
-    """A validated, write-ready batch: rows (Python values only) plus audit values."""
+    """Hold a validated, write-ready batch of rows and audit values."""
 
     columns: tuple[str, ...]
     rows: list[dict[str, Any]]
     audit: dict[str, Any]
 
 
-def _integer_dtype(sql_type: TypeEngine[Any]) -> str:
+def _integer_dtype(sql_type: TypeEngine[Any]) -> Literal["Int64", "Int16", "Int32"]:
     return next(dtype for cls, dtype in _INTEGER_DTYPES if isinstance(sql_type, cls))
 
 
 class BaseTable:
-    """Base class for a SQL Server table backed by pandas DataFrames.
+    """Provide shared operations for a SQL Server table backed by pandas DataFrames.
 
     Subclasses set `table_name`, implement `define_columns()` (fresh Column
     objects on every call, at least one with `primary_key=True`) and
@@ -98,6 +98,7 @@ class BaseTable:
         create_if_missing: bool = False,
         chunksize: int | None = None,
     ) -> None:
+        """Initialize the table definition and its validation schema."""
         if not self.table_name:
             raise ValueError(f"{type(self).__name__} must set table_name")
         business_columns = self.define_columns()
@@ -144,7 +145,7 @@ class BaseTable:
         self.table.metadata.create_all(self.engine, checkfirst=True, tables=[self.table])
 
     def _audit_values(self) -> dict[str, Any]:
-        """Audit values for one write: a single UTC timestamp and OS user for all rows."""
+        """Return one UTC timestamp and OS user for all rows in a write."""
         now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
         user = getpass.getuser()
         return {
@@ -224,7 +225,7 @@ class BaseTable:
                 f"{list(self.primary_keys)}) in the DataFrame for table {self.table.name!r}."
             )
 
-        columns = tuple(prepared.columns.intersection(self.business_column_names, sort=False))
+        columns = tuple(prepared.columns.intersection(list(self.business_column_names), sort=False))
         rows = [
             {name: record[name] for name in columns}
             for record in prepared.to_dict(orient="records")
@@ -236,6 +237,7 @@ class BaseTable:
         raise NotImplementedError(f"{type(self).__name__} does not implement upsert()")
 
     def read(self, limit: int | None = None) -> pd.DataFrame:
+        """Read table rows, optionally limited to a maximum count."""
         return self._read(limit=limit)
 
     def read_date_range(
@@ -283,7 +285,7 @@ class BaseTable:
         return self.table.c[column_name]
 
     def _qualified_name(self) -> str:
-        """Bracket-quoted `[schema].[table]` name for use in raw T-SQL."""
+        """Return the bracket-quoted `[schema].[table]` name for raw T-SQL."""
         if self.table.schema:
             return f"{quote_identifier(self.table.schema)}.{quote_identifier(self.table.name)}"
         return quote_identifier(self.table.name)
