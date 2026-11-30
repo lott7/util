@@ -16,5 +16,13 @@ class TableType2(BaseTable):
     """
 
     def upsert(self, df: pd.DataFrame, connection: Connection | None = None) -> None:
-        """Reject writes until the alternative strategy is implemented."""
+        """Reject writes until the alternative strategy is implemented.
+
+        Args:
+            df: Rows that would be written. Ignored.
+            connection: Connection that would carry the write. Ignored.
+
+        Raises:
+            NotImplementedError: Always.
+        """
         raise NotImplementedError("TableType2.upsert() is not implemented yet")

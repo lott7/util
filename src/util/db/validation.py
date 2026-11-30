@@ -36,10 +36,17 @@ def _pandera_dtype(sa_type: TypeEngine[Any]) -> Any:
 
 
 def derive_schema(table: Table, exclude: Collection[str] = ()) -> pa.DataFrameSchema:
-    """Build a strict pandera schema from a table's columns, skipping `exclude`.
+    """Build a strict pandera schema from a table's columns.
 
     A column is required unless it is nullable or has a default. `strict=True`
     rejects any column that is not in the schema.
+
+    Args:
+        table: Table whose columns and SQL types define the schema.
+        exclude: Column names to leave out of the schema, such as audit columns.
+
+    Returns:
+        The schema, with coercion enabled.
     """
     columns: dict[str, pa.Column] = {}
     for column in table.columns:
@@ -56,7 +63,19 @@ def derive_schema(table: Table, exclude: Collection[str] = ()) -> pa.DataFrameSc
 
 
 def validate_frame(table_name: str, df: pd.DataFrame, schema: pa.DataFrameSchema) -> pd.DataFrame:
-    """Validate and coerce `df` against `schema`, reporting every failure at once."""
+    """Validate and coerce a DataFrame against a schema, reporting every failure at once.
+
+    Args:
+        table_name: Table name used in the error message.
+        df: Frame to validate. It is not modified.
+        schema: Schema to validate against.
+
+    Returns:
+        A coerced copy of `df`.
+
+    Raises:
+        ValidationError: If any row or column violates the schema.
+    """
     try:
         return schema.validate(df.copy(), lazy=True)
     except SchemaErrors as exc:

@@ -21,7 +21,11 @@ class UsTickersTable(TableType1):
 
     @classmethod
     def define_columns(cls) -> list[Column[Any]]:
-        """Define ticker identity and status columns."""
+        """Define ticker identity and status columns.
+
+        Returns:
+            Fresh `Column` objects, keyed by symbol and exchange.
+        """
         return [
             Column("symbol", String(32), nullable=False, primary_key=True),
             Column("exchange", String(32), nullable=False, primary_key=True),

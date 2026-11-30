@@ -30,7 +30,7 @@ src/util/
                        (us_equities*, us_tickers, backtest_results)
 ```
 
-- **`BaseTable`** owns everything shared: building the SQLAlchemy `Table` from `define_columns()`, deriving primary keys from `primary_key=True` columns, the four `audit_*` columns (`DATETIME2`), `_stamp_and_validate`, `_prepare_df`, `_audit_values`, `_create_table`, `read` and `read_date_range`. Subclasses only implement `upsert()`.
+- **`BaseTable`** owns everything shared: building the SQLAlchemy `Table` from `define_columns()`, deriving primary keys from `primary_key=True` columns, the four `audit_*` columns (`DATETIME2`), `_stamp_and_validate`, `_prepare_df`, `_audit_values`, `_create_table`, `read` and `read_date_range`. Subclasses declare their columns and implement `upsert()`.
 - **`TableType1`** upserts through a session-scoped `#upsert_<table>` staging table (one executemany insert, `chunksize` rows at a time) and a single `MERGE ... WITH (HOLDLOCK)`. Only the DataFrame's columns are written: omitted columns keep their stored value on update and take their server default on insert.
 - **Audit columns** are managed entirely by the backend. `audit_created_*` are set on insert, `audit_updated_*` stay `NULL` until a row's first update. Timestamps are UTC (`DATETIME2` stores no offset). Passing any `audit_*` column in a DataFrame raises `ValidationError`.
 - **Validation** is derived from the table's columns (a column is required unless nullable or defaulted; unknown columns are rejected). A table can set `validation_schema` to a pandera `DataFrameSchema` to override it.

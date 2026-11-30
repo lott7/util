@@ -26,10 +26,20 @@ def build_logging_config(
     max_bytes: int = 5_000_000,
     backup_count: int = 5,
 ) -> dict[str, Any]:
-    """Build a `logging.config.dictConfig`-compatible dict for `app_name`.
+    """Build a `logging.config.dictConfig`-compatible dict for an application.
 
     Give each application its own `app_name` to write to a separate rotating
-    log file at `<log_dir>/<app_name>.log`.
+    log file at `<log_dir>/<app_name>.log`. Creates `log_dir` if it does not exist.
+
+    Args:
+        app_name: Logger name and log file stem.
+        log_dir: Directory for the log file.
+        level: Logging level name for the console and file handlers.
+        max_bytes: Size at which the log file rotates.
+        backup_count: Number of rotated log files to keep.
+
+    Returns:
+        The dictConfig mapping.
     """
     log_path = Path(log_dir)
     log_path.mkdir(parents=True, exist_ok=True)
@@ -77,12 +87,22 @@ def configure_logging(
     max_bytes: int = 5_000_000,
     backup_count: int = 5,
 ) -> logging.Logger:
-    """Apply a dictConfig-based logging setup for `app_name` and return its logger.
+    """Apply a dictConfig-based logging setup and return the application's logger.
 
     Example (called once from a repo's own config module):
 
         logger = configure_logging("etf_rep_strat", log_dir=EXTERNAL_LOG_ROOT)
         logger.info("started")
+
+    Args:
+        app_name: Logger name and log file stem.
+        log_dir: Directory for the log file.
+        level: Logging level name for the console and file handlers.
+        max_bytes: Size at which the log file rotates.
+        backup_count: Number of rotated log files to keep.
+
+    Returns:
+        The logger named `app_name`.
     """
     config = build_logging_config(app_name, log_dir, level, max_bytes, backup_count)
     logging.config.dictConfig(config)
@@ -95,5 +115,11 @@ def get_logger(level: str = "INFO") -> logging.Logger:
     Logs to <external_log_root>\util\util.log (rotating) plus the console.
     Applications call this once at startup; the library itself only logs through
     `util.logging_config.logger` and never configures logging on import.
+
+    Args:
+        level: Logging level name for the console and file handlers.
+
+    Returns:
+        The `util` logger.
     """
     return configure_logging("util", log_dir=EXTERNAL_LOG_ROOT / "util", level=level)

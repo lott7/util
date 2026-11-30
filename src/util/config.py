@@ -29,11 +29,18 @@ def load_env() -> None:
 class DbConfig:
     """Represent validated database connection settings.
 
-    `backend` selects the Python driver (`pyodbc` or `mssql-python`). `driver`
-    is the ODBC driver name and only applies to the `pyodbc` backend.
-    `trust_server_certificate` bypasses certificate validation for local
-    dev instances (ODBC Driver 18+ encrypts by default and rejects
-    self-signed certificates).
+    Attributes:
+        server: SQL Server host name, with instance or port if needed.
+        database: Database name.
+        backend: Python driver, `pyodbc` or `mssql-python`.
+        driver: ODBC driver name. Only applies to the `pyodbc` backend.
+        trusted_connection: Use Windows integrated authentication instead of a
+            username and password.
+        trust_server_certificate: Skip certificate validation for local dev
+            instances (ODBC Driver 18+ encrypts by default and rejects
+            self-signed certificates).
+        username: SQL login. Required when `trusted_connection` is false.
+        password: SQL login password. Required when `trusted_connection` is false.
     """
 
     server: str
@@ -46,7 +53,12 @@ class DbConfig:
     password: str | None = None
 
     def __post_init__(self) -> None:
-        """Validate the backend and authentication settings."""
+        """Validate the backend and authentication settings.
+
+        Raises:
+            ValueError: If `backend` is unknown, or a login is missing while
+                `trusted_connection` is false.
+        """
         if self.backend not in BACKENDS:
             raise ValueError(f"Unknown backend {self.backend!r}; expected one of {BACKENDS}.")
         if not self.trusted_connection and not (self.username and self.password):
@@ -54,7 +66,19 @@ class DbConfig:
 
     @classmethod
     def from_mapping(cls, data: dict[str, Any]) -> DbConfig:
-        """Build a database configuration from a mapping."""
+        """Build a database configuration from a mapping.
+
+        Args:
+            data: Settings keyed by field name. `server` and `database` are required;
+                other keys fall back to the field defaults. Unknown keys are ignored.
+
+        Returns:
+            The validated configuration.
+
+        Raises:
+            ValueError: If `server` or `database` is missing or empty, or the values
+                fail validation.
+        """
         missing = [key for key in ("server", "database") if not data.get(key)]
         if missing:
             raise ValueError(f"Database connection config is missing required key(s): {missing}.")
@@ -74,7 +98,17 @@ class DbConfig:
 
 
 def resolve_config_path(path: Path | None = None) -> Path:
-    """Return the connection config path: the explicit argument, else the env var."""
+    """Return the connection config path: the explicit argument, else the env var.
+
+    Args:
+        path: Explicit config path. Skips the environment lookup when given.
+
+    Returns:
+        The config file path.
+
+    Raises:
+        RuntimeError: If `path` is `None` and `DB_CONNECTION_CONFIG_PATH` is unset or empty.
+    """
     if path is not None:
         return path
     load_env()
@@ -88,7 +122,19 @@ def resolve_config_path(path: Path | None = None) -> Path:
 
 
 def load_db_config(path: Path | None = None) -> DbConfig:
-    """Read and validate the connection config JSON kept outside the repo."""
+    """Read and validate the connection config JSON kept outside the repo.
+
+    Args:
+        path: Config file path. Defaults to the file named by `DB_CONNECTION_CONFIG_PATH`.
+
+    Returns:
+        The validated configuration.
+
+    Raises:
+        RuntimeError: If `path` is `None` and `DB_CONNECTION_CONFIG_PATH` is unset or empty.
+        FileNotFoundError: If the config file does not exist.
+        ValueError: If the file is not valid JSON or the settings fail validation.
+    """
     config_path = resolve_config_path(path)
     if not config_path.exists():
         raise FileNotFoundError(
