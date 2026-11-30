@@ -37,7 +37,18 @@ class TableType1(BaseTable):
     """
 
     def upsert(self, df: pd.DataFrame, connection: Connection | None = None) -> None:
-        """Bulk-upsert `df`; pass `connection` to join the caller's transaction."""
+        """Bulk-upsert a DataFrame through a staging table and one MERGE.
+
+        Args:
+            df: Rows to write, with business columns only. An empty frame is a no-op.
+            connection: Connection whose transaction the write joins. `None` opens a new
+                transaction that commits on success.
+
+        Raises:
+            ValidationError: If `df` fails validation (see `BaseTable._stamp_and_validate`).
+            RuntimeError: If the database rejects the write. The failed batch is dumped to
+                a JSON file whose path is added to the message when the dump succeeds.
+        """
         batch = self._stamp_and_validate(df)
         if not batch.rows:
             return
@@ -103,7 +114,15 @@ class TableType1(BaseTable):
         )
 
     def _write_failure_dump(self, batch: Batch, exc: SQLAlchemyError) -> str | None:
-        """Write the failed batch to disk for debugging; never masks the original error."""
+        """Write the failed batch to disk for debugging without masking the original error.
+
+        Args:
+            batch: Batch that failed to write.
+            exc: Database error that caused the failure.
+
+        Returns:
+            The dump file path, or `None` if the file could not be written.
+        """
         payload: dict[str, Any] = {
             "table": self.table.name,
             "schema": self.table.schema,

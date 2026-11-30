@@ -21,9 +21,6 @@ def _write(path: Path, **data: object) -> Path:
     return path
 
 
-# --- DbConfig / loading -----------------------------------------------------
-
-
 def test_defaults_are_mssql_python_with_trusted_connection() -> None:
     cfg = DbConfig(server="srv", database="db")
     assert cfg.backend == "mssql-python"
@@ -72,9 +69,6 @@ def test_unset_config_path_is_an_explicit_error(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.delenv("DB_CONNECTION_CONFIG_PATH", raising=False)
     with pytest.raises(RuntimeError, match="DB_CONNECTION_CONFIG_PATH"):
         resolve_config_path()
-
-
-# --- URL / engine -----------------------------------------------------------
 
 
 def test_pyodbc_trusted_url() -> None:

@@ -57,12 +57,25 @@ _IDENTIFIER_PREPARER = mssql.dialect().identifier_preparer  # type: ignore[no-un
 
 
 def quote_identifier(name: str) -> str:
-    """Always bracket-quote a T-SQL identifier, escaping any `]` inside it."""
+    """Bracket-quote a T-SQL identifier, escaping any `]` inside it.
+
+    Args:
+        name: Unquoted identifier, such as a table or column name.
+
+    Returns:
+        The identifier wrapped in square brackets.
+    """
     return str(_IDENTIFIER_PREPARER.quote_identifier(name))
 
 
 class Batch(NamedTuple):
-    """Hold a validated, write-ready batch of rows and audit values."""
+    """Hold a validated, write-ready batch of rows and audit values.
+
+    Attributes:
+        columns: Business column names present in the batch.
+        rows: One dict per row, keyed by column name.
+        audit: Audit column values shared by every row; empty for an empty batch.
+    """
 
     columns: tuple[str, ...]
     rows: list[dict[str, Any]]
@@ -98,7 +111,21 @@ class BaseTable:
         create_if_missing: bool = False,
         chunksize: int | None = None,
     ) -> None:
-        """Initialize the table definition and its validation schema."""
+        """Initialize the table definition and its validation schema.
+
+        Args:
+            engine: Engine used for reads and writes.
+            schema: Database schema that holds the table. Defaults to the class-level
+                `table_schema`.
+            create_if_missing: Create the table (including audit columns) if it does not
+                exist.
+            chunksize: Rows per staging insert for strategies that stage rows. `None`
+                selects the strategy's default.
+
+        Raises:
+            ValueError: If `table_name` is not set, `define_columns()` returns no columns,
+                a column name is reserved for audit columns, or no column is a primary key.
+        """
         if not self.table_name:
             raise ValueError(f"{type(self).__name__} must set table_name")
         business_columns = self.define_columns()
@@ -129,7 +156,14 @@ class BaseTable:
 
     @classmethod
     def define_columns(cls) -> list[Column[Any]]:
-        """Return the table's business columns (no audit columns)."""
+        """Return the table's business columns (no audit columns).
+
+        Returns:
+            Fresh `Column` objects, at least one with `primary_key=True`.
+
+        Raises:
+            NotImplementedError: If the subclass does not override this method.
+        """
         raise NotImplementedError(f"{cls.__name__} must implement define_columns()")
 
     @staticmethod
@@ -145,7 +179,7 @@ class BaseTable:
         self.table.metadata.create_all(self.engine, checkfirst=True, tables=[self.table])
 
     def _audit_values(self) -> dict[str, Any]:
-        """Return one UTC timestamp and OS user for all rows in a write."""
+        """Return one UTC timestamp and OS user to stamp on all rows in a write."""
         now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
         user = getpass.getuser()
         return {
@@ -159,13 +193,22 @@ class BaseTable:
         """Return a copy of a validated DataFrame that is safe to hand to the driver.
 
         Normalize each column by its SQLAlchemy type:
-        - String: `astype("string").str.strip()`; primary keys are also uppercased.
+        - String: strip whitespace; primary keys are also uppercased.
         - Boolean: 1/0 (SQL Server `bit`).
         - Integer: nullable `Int16`/`Int32`/`Int64` matching SmallInteger/Integer/BigInteger.
         - Float/Numeric: rounded (a Numeric column's own scale wins; `float_precision`
           is the fallback for plain Float).
         Float/Numeric infinities become null.
         Nulls become None in an object frame, so no NaN/NaT/pd.NA reaches the driver.
+
+        Args:
+            df: DataFrame that already passed schema validation.
+
+        Returns:
+            A normalized copy; `df` is not modified.
+
+        Raises:
+            ValidationError: If a column cannot be converted to its SQL type.
         """
         prepared = df.copy()
         for name in prepared.columns.intersection(self.table.c.keys()):
@@ -197,10 +240,17 @@ class BaseTable:
         return series
 
     def _stamp_and_validate(self, df: pd.DataFrame) -> Batch:
-        """Validate `df` and turn it into a write-ready `Batch` (empty batch for empty input).
+        """Validate a DataFrame and turn it into a write-ready `Batch`.
 
-        Raises ValidationError for caller-supplied audit columns, schema
-        violations, or duplicate primary-key values in the batch.
+        Args:
+            df: Rows to write, with business columns only.
+
+        Returns:
+            The batch, or an empty batch if `df` is empty.
+
+        Raises:
+            ValidationError: If `df` has audit columns, violates the schema, or repeats a
+                primary-key value.
         """
         is_audit = df.columns.astype(str).str.lower().isin(AUDIT_COLUMN_NAMES)
         if is_audit.any():
@@ -233,11 +283,27 @@ class BaseTable:
         return Batch(columns, rows, self._audit_values())
 
     def upsert(self, df: pd.DataFrame, connection: Connection | None = None) -> None:
-        """Write `df` into the table; each table type implements its own strategy."""
+        """Write a DataFrame into the table; each table type implements its own strategy.
+
+        Args:
+            df: Rows to write, with business columns only.
+            connection: Connection whose transaction the write joins. `None` lets the
+                implementation open its own.
+
+        Raises:
+            NotImplementedError: If the subclass does not override this method.
+        """
         raise NotImplementedError(f"{type(self).__name__} does not implement upsert()")
 
     def read(self, limit: int | None = None) -> pd.DataFrame:
-        """Read table rows, optionally limited to a maximum count."""
+        """Read table rows, optionally limited to a maximum count.
+
+        Args:
+            limit: Maximum number of rows to return. `None` returns all rows.
+
+        Returns:
+            The rows, including audit columns.
+        """
         return self._read(limit=limit)
 
     def read_date_range(
@@ -248,7 +314,22 @@ class BaseTable:
         filters: dict[str, Any] | None = None,
         limit: int | None = None,
     ) -> pd.DataFrame:
-        """Read rows with `start_date <= date_column <= end_date` (either bound optional)."""
+        """Read rows with `start_date <= date_column <= end_date`; either bound is optional.
+
+        Args:
+            date_column: Name of the column to range-filter.
+            start_date: Inclusive lower bound. `None` leaves the range open below.
+            end_date: Inclusive upper bound. `None` leaves the range open above.
+            filters: Equality filters keyed by column name. A list, tuple or set value
+                matches any of its members.
+            limit: Maximum number of rows to return. `None` returns all rows.
+
+        Returns:
+            The matching rows, including audit columns.
+
+        Raises:
+            ValueError: If `date_column` or a filter key is not a column of the table.
+        """
         date_expr = self._resolve_column(date_column)
         conditions: list[ColumnElement[bool]] = []
         if start_date is not None:

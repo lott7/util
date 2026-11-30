@@ -52,9 +52,6 @@ def _sql(stmt: Any) -> str:
     return str(stmt.compile(dialect=dialect, compile_kwargs={"literal_binds": True}))
 
 
-# --- construction -----------------------------------------------------------
-
-
 def test_missing_table_name_raises() -> None:
     class Nameless(PricesTable):
         table_name = ""
@@ -156,9 +153,6 @@ def test_table_is_not_created_by_default() -> None:
     create_all.assert_not_called()
 
 
-# --- _prepare_df ------------------------------------------------------------
-
-
 def test_prepare_df_strips_and_uppercases_string_primary_keys() -> None:
     prepared = _table()._prepare_df(_good_df(symbol="  aapl "))
     assert prepared.loc[0, "symbol"] == "AAPL"
@@ -236,9 +230,6 @@ def test_prepare_df_strips_string_columns_and_keeps_missing_as_none() -> None:
     assert prepared.loc[0, "note"] is None
 
 
-# --- _stamp_and_validate ----------------------------------------------------
-
-
 def test_stamp_and_validate_returns_normalized_rows_and_audit_values() -> None:
     batch = _table()._stamp_and_validate(_good_df())
     assert batch.columns == ("symbol", "price", "amount", "note")
@@ -287,9 +278,6 @@ def test_duplicate_keys_are_rejected_after_normalisation() -> None:
         _table()._stamp_and_validate(df)
 
 
-# --- audit values -----------------------------------------------------------
-
-
 def test_audit_values_use_one_naive_utc_timestamp_and_the_os_user() -> None:
     with patch("util.db.base.getpass.getuser", return_value="tester"):
         values = _table()._audit_values()
@@ -298,9 +286,6 @@ def test_audit_values_use_one_naive_utc_timestamp_and_the_os_user() -> None:
     assert values["audit_created_at"].tzinfo is None
     assert abs((now - values["audit_created_at"]).total_seconds()) < 5
     assert values["audit_created_by"] == values["audit_updated_by"] == "tester"
-
-
-# --- reads ------------------------------------------------------------------
 
 
 @patch("util.db.base.pd.read_sql")

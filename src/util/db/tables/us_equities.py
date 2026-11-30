@@ -22,7 +22,11 @@ class UsEquitiesTable(TableType1):
 
     @classmethod
     def define_columns(cls) -> list[Column[Any]]:
-        """Define equity price and volume columns."""
+        """Define equity price and volume columns.
+
+        Returns:
+            Fresh `Column` objects, keyed by symbol, exchange and date.
+        """
         return [
             Column("symbol", String(32), nullable=False, primary_key=True),
             Column("exchange", String(32), nullable=False, primary_key=True),

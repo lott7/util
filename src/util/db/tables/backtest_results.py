@@ -21,15 +21,19 @@ class BacktestResultsTable(TableType1):
 
     Strategy rows store weights and performance attribution as ticker-keyed
     JSON objects in bounded VARCHAR columns. Benchmark rows use sentinels for
-    strategy keys, including `lambda_fac`, and NULL for other strategy values. String keys are
-    uppercased by the base table.
+    strategy keys, including `lambda_fac`, and NULL for other strategy values.
+    String keys are uppercased by the base table.
     """
 
     table_name = "backtest_results"
 
     @classmethod
     def define_columns(cls) -> list[Column[Any]]:
-        """Define columns for strategy and benchmark results."""
+        """Define columns for strategy and benchmark results.
+
+        Returns:
+            Fresh `Column` objects, including the composite primary key.
+        """
         return [
             Column("strategy", String(64), nullable=False, primary_key=True),
             Column("benchmark", String(32), nullable=False, primary_key=True),
