@@ -19,10 +19,10 @@ NO_INT = -1
 class BacktestResultsTable(TableType1):
     """Store one row per strategy run and one per benchmark and test year.
 
-    Strategy rows store weights and performance attribution as ticker-keyed
-    JSON objects in bounded VARCHAR columns. Benchmark rows use sentinels for
-    strategy keys, including `lambda_fac`, and NULL for other strategy values.
-    String keys are uppercased by the base table.
+    Strategy rows store weights, performance attribution and stock returns as
+    ticker-keyed JSON objects in bounded VARCHAR columns. Benchmark rows use
+    sentinels for strategy keys, including `lambda_fac`, and NULL for other
+    strategy values. String keys are uppercased by the base table.
     """
 
     table_name = "backtest_results"
@@ -50,4 +50,5 @@ class BacktestResultsTable(TableType1):
             Column("lambda_fac", Float, nullable=False, primary_key=True),
             Column("weights", String(8000), nullable=True),
             Column("performance_attr", String(8000), nullable=True),
+            Column("stock_returns", String(8000), nullable=True),
         ]

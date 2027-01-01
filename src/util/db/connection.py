@@ -30,6 +30,8 @@ def build_url(config: DbConfig) -> URL:
     }
     if config.backend == BACKEND_PYODBC:
         query["driver"] = config.driver
+        # Use legacy metadata discovery for temporary table compatibility.
+        query["UseFMTONLY"] = "Yes"
     if config.trusted_connection:
         query["trusted_connection"] = "yes"
     return URL.create(

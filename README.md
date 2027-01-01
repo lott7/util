@@ -88,7 +88,10 @@ Only `server` and `database` are required. For SQL authentication set `"trusted_
 
 ### Choosing the driver
 
-`backend` defaults to `"mssql-python"`. Set it to `"pyodbc"` to use the ODBC driver instead. In a local benchmark (SQL Server 2022 Express, 20k-row upserts) pyodbc with `fast_executemany=True` took about 0.7-0.9 s and mssql-python about 3.4 s.
+`backend` defaults to `"pyodbc"`. Set it to `"mssql-python"` to use that driver instead. In a local benchmark (SQL Server 2022 Express, 20k-row upserts) pyodbc with `fast_executemany=True` took about 0.7-0.9 s and mssql-python about 3.4 s.
+
+The pyodbc connection enables `UseFMTONLY=Yes` so the SQL Server ODBC driver can
+describe temporary staging-table parameters correctly during bulk inserts.
 
 ## Development
 
