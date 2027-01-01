@@ -8,14 +8,20 @@ from __future__ import annotations
 
 import os
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
 from typing import Any, cast
 
 import pandas as pd
 import pytest
-from sqlalchemy import BigInteger, Boolean, Column, Date, Numeric, String, text
+from sqlalchemy import BigInteger, Boolean, Column, Date, Numeric, String, insert, select, text
+from sqlalchemy.schema import CreateTable, DropTable
 
+from util.config import BACKEND_PYODBC, load_db_config
 from util.db import TableType1, get_sql_engine
+from util.db.connection import create_db_engine
 
 pytestmark = [
     pytest.mark.integration,
@@ -105,3 +111,36 @@ def test_audit_columns_are_datetime2(table: ScratchTable) -> None:
             ).all()
         )
     assert types == {"audit_created_at": "datetime2", "audit_updated_at": "datetime2"}
+
+
+def test_pyodbc_staging_preserves_small_numeric_values() -> None:
+    config_path = os.environ.get("DB_CONNECTION_CONFIG_PATH")
+    if not config_path:
+        pytest.skip("set DB_CONNECTION_CONFIG_PATH to run the pyodbc staging test")
+
+    class StagingTestTable(TableType1):
+        table_name = "util_pyodbc_numeric_test"
+
+        @classmethod
+        def define_columns(cls) -> list[Column[Any]]:
+            return [
+                Column("id", String(10), primary_key=True),
+                Column("price", Numeric(18, 6), nullable=False),
+            ]
+
+    config = replace(load_db_config(Path(config_path)), backend=BACKEND_PYODBC)
+    engine = create_db_engine(config)
+    try:
+        staging = StagingTestTable(engine)._staging_table(("id", "price"))
+        with engine.begin() as conn:
+            conn.execute(CreateTable(staging))
+            conn.execute(
+                insert(staging), [{"id": "A", "price": 0.0981}, {"id": "B", "price": 0.093}]
+            )
+            prices: Sequence[Decimal] = (
+                conn.execute(select(staging.c.price).order_by(staging.c.id)).scalars().all()
+            )
+            assert prices == [Decimal("0.098100"), Decimal("0.093000")]
+            conn.execute(DropTable(staging))
+    finally:
+        engine.dispose()

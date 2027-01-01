@@ -133,6 +133,7 @@ def test_backtest_results_strategy_and_benchmark_rows_validate() -> None:
         "weights": '{"AAPL": 0.1}',
         "lambda_fac": 5.0,
         "performance_attr": '{"AAPL": 0.1234567891}',
+        "stock_returns": '{"AAPL": 1.234567891}',
     }
     benchmark_row = {
         "strategy": NO_STRATEGY,
@@ -150,6 +151,7 @@ def test_backtest_results_strategy_and_benchmark_rows_validate() -> None:
         "weights": None,
         "lambda_fac": NO_INT,
         "performance_attr": None,
+        "stock_returns": None,
     }
     batch = BacktestResultsTable(MagicMock())._stamp_and_validate(
         pd.DataFrame([strategy_row, benchmark_row])
@@ -159,6 +161,7 @@ def test_backtest_results_strategy_and_benchmark_rows_validate() -> None:
     assert strategy["annualized_return"] == 0.12345679
     assert strategy["lambda_fac"] == 5.0
     assert strategy["performance_attr"] == '{"AAPL": 0.1234567891}'
+    assert strategy["stock_returns"] == '{"AAPL": 1.234567891}'
     assert benchmark["benchmark"] == "SPY"
     assert benchmark["rank"] == NO_INT
     assert benchmark["train_start"] is None
@@ -166,6 +169,7 @@ def test_backtest_results_strategy_and_benchmark_rows_validate() -> None:
     assert benchmark["weights"] is None
     assert benchmark["lambda_fac"] == NO_INT
     assert benchmark["performance_attr"] is None
+    assert benchmark["stock_returns"] is None
 
     with pytest.raises(ValidationError, match="lambda_fac"):
         BacktestResultsTable(MagicMock())._stamp_and_validate(

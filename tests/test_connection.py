@@ -21,9 +21,9 @@ def _write(path: Path, **data: object) -> Path:
     return path
 
 
-def test_defaults_are_mssql_python_with_trusted_connection() -> None:
+def test_defaults_are_pyodbc_with_trusted_connection() -> None:
     cfg = DbConfig(server="srv", database="db")
-    assert cfg.backend == "mssql-python"
+    assert cfg.backend == "pyodbc"
     assert cfg.trusted_connection
     assert cfg.trust_server_certificate
 
@@ -50,7 +50,7 @@ def test_from_mapping_ignores_unknown_keys() -> None:
 
 def test_load_db_config_reads_the_given_file(tmp_path: Path) -> None:
     path = _write(tmp_path / "c.json", server="s", database="d")
-    assert load_db_config(path).backend == "mssql-python"
+    assert load_db_config(path).backend == "pyodbc"
 
 
 def test_missing_config_file_has_a_helpful_error(tmp_path: Path) -> None:
@@ -79,6 +79,7 @@ def test_pyodbc_trusted_url() -> None:
     assert url.username is None
     assert url.query == {
         "TrustServerCertificate": "yes",
+        "UseFMTONLY": "Yes",
         "driver": "ODBC Driver 18 for SQL Server",
         "trusted_connection": "yes",
     }
@@ -99,9 +100,10 @@ def test_special_characters_in_credentials_are_escaped() -> None:
 
 
 def test_mssql_python_url_has_no_odbc_driver() -> None:
-    url = connection.build_url(DbConfig(server="s", database="d"))
+    url = connection.build_url(DbConfig(server="s", database="d", backend="mssql-python"))
     assert url.drivername == "mssql+mssqlpython"
     assert "driver" not in url.query
+    assert "UseFMTONLY" not in url.query
 
 
 def test_pyodbc_engine_enables_fast_executemany() -> None:
@@ -112,7 +114,7 @@ def test_pyodbc_engine_enables_fast_executemany() -> None:
 
 def test_mssql_python_engine_does_not_pass_pyodbc_options() -> None:
     with patch.object(connection, "create_engine", return_value=MagicMock()) as create:
-        connection.create_db_engine(DbConfig(server="s", database="d"))
+        connection.create_db_engine(DbConfig(server="s", database="d", backend="mssql-python"))
     assert create.call_args.kwargs == {}
 
 

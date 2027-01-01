@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Boolean, Column, Date, String
+from sqlalchemy import Boolean, Column, Date, DateTime, String, Text
 
 from ..table_type1 import TableType1
 
 
 class UsEquitiesIngestStatusTable(TableType1):
-    """Store per-symbol coverage for pulled EOD price ranges.
+    """Store per-symbol coverage and history-scan results.
 
-    The `delisted` flag is True once a symbol has been confirmed delisted and
-    pulled one final time.
+    For delisted symbols, `last_trading_date` is the latest price observed, not an official
+    delisting date. It is null for active symbols.
     """
 
     table_name = "us_equities_ingest_status"
@@ -28,7 +28,13 @@ class UsEquitiesIngestStatusTable(TableType1):
         return [
             Column("symbol", String(32), nullable=False, primary_key=True),
             Column("exchange", String(32), nullable=False, primary_key=True),
-            Column("start_date", Date, nullable=False),
-            Column("end_date", Date, nullable=False),
+            Column("start_date", Date, nullable=True),
+            Column("end_date", Date, nullable=True),
             Column("delisted", Boolean, nullable=False),
+            Column("last_trading_date", Date, nullable=True),
+            Column("history_checked_from", Date, nullable=True),
+            Column("history_checked_to", Date, nullable=True),
+            Column("history_result", String(32), nullable=True),
+            Column("last_attempted_at", DateTime, nullable=True),
+            Column("last_error", Text, nullable=True),
         ]
